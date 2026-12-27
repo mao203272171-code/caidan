@@ -21,6 +21,9 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
+  Clock,
+  Copy,
+  Download,
   ExternalLink,
   Heart,
   ImagePlus,
@@ -31,8 +34,10 @@ import {
   Play,
   Plus,
   Search,
+  Settings,
   Sparkles,
   Trash2,
+  UserRound,
   UtensilsCrossed,
   X,
 } from "lucide-react";
@@ -264,6 +269,32 @@ function analyzeShareText(raw: string): ShareAnalysis {
   return { name, url, source, meals, type, ingredient };
 }
 
+type Tab = "home" | "categories" | "draw" | "mine";
+
+// 「我的」页设置存在本机：打开默认页、抽一顿默认只抽想做
+function readDefaultTab(): Tab {
+  try {
+    const v = window.localStorage.getItem("cai-dan-default-tab");
+    return v === "draw" || v === "mine" ? v : "home";
+  } catch {
+    return "home";
+  }
+}
+function readDrawOnlyWant(): boolean {
+  try {
+    return window.localStorage.getItem("cai-dan-draw-only-want") === "1";
+  } catch {
+    return false;
+  }
+}
+function saveSetting(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // 存不了也不挡使用，本次打开内仍然生效
+  }
+}
+
 type Filter = { dimension: Dimension; name: string } | null;
 // 餐次之下的二级筛选：类型 / 主食材可叠加（首页不按来源筛选）
 type SubFilters = Partial<Record<"type" | "ingredient", string>>;
@@ -293,7 +324,11 @@ export function App() {
     queryFn: () => api.list_categories({}),
   });
 
-  const [tab, setTab] = useState<"home" | "categories" | "draw">("home");
+  const [tab, setTab] = useState<Tab>(() => readDefaultTab());
+  const [defaultTab, setDefaultTab] = useState<Tab>(() => readDefaultTab());
+  const [drawOnlyWant, setDrawOnlyWant] = useState<boolean>(() =>
+    readDrawOnlyWant(),
+  );
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<Status | "all">("all");
   // 餐次是一级入口：全部 / 早餐 / 午餐 / 晚餐 / 加餐
@@ -412,13 +447,23 @@ export function App() {
       >
         {tab === "home" ? (
           <>
-            <header className="pt-6">
-              <h1 className="text-[34px] font-bold leading-tight tracking-tight">菜单</h1>
-              <p className="mt-1 text-sm text-[#8E8E93]">
-                {dishes.length > 0
-                  ? `收藏了 ${dishes.length} 道好吃的饭`
-                  : "把抖音、小红书看到的好吃的记下来"}
-              </p>
+            <header className="flex items-start justify-between gap-4 pt-6">
+              <div className="min-w-0">
+                <h1 className="text-[34px] font-bold leading-tight tracking-tight">菜单</h1>
+                <p className="mt-1 text-sm text-[#8E8E93]">
+                  {dishes.length > 0
+                    ? `收藏了 ${dishes.length} 道好吃的饭`
+                    : "把抖音、小红书看到的好吃的记下来"}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="添加菜品"
+                onClick={() => setEditor({ dish: null })}
+                className="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#1C1C1E] text-white shadow-[0_6px_18px_rgba(0,0,0,0.16)] active:scale-95"
+              >
+                <Plus size={22} strokeWidth={2} aria-hidden />
+              </button>
             </header>
 
             <div className="mt-5 flex items-center gap-2 rounded-full bg-[#F5F5F7] px-4 py-1">
@@ -598,8 +643,42 @@ export function App() {
             dishes={dishes}
             mealOptions={mealOptions}
             loading={loading}
+            initialOnlyWant={drawOnlyWant}
             onOpenDish={(id) => setDetailId(id)}
             onAddDish={() => setEditor({ dish: null })}
+          />
+        ) : tab === "mine" ? (
+          <MineView
+            dishes={dishes}
+            categories={categories}
+            loading={loading}
+            loadFailed={!!loadError}
+            onRetry={() => {
+              void dishesQuery.refetch();
+              void categoriesQuery.refetch();
+            }}
+            onOpenDish={(id) => setDetailId(id)}
+            onGoStatus={(st) => {
+              setSearch("");
+              setMealFilter("all");
+              setSubFilters({});
+              setStatusFilter(st);
+              setTab("home");
+            }}
+            onGoCategories={() => setTab("categories")}
+            onAddDish={() => setEditor({ dish: null })}
+            setNotice={setNotice}
+            defaultTab={defaultTab}
+            onDefaultTabChange={(t) => {
+              setDefaultTab(t);
+              saveSetting("cai-dan-default-tab", t);
+              setNotice("已设置，下次打开就停在这一页");
+            }}
+            drawOnlyWant={drawOnlyWant}
+            onDrawOnlyWantChange={(v) => {
+              setDrawOnlyWant(v);
+              saveSetting("cai-dan-draw-only-want", v ? "1" : "0");
+            }}
           />
         ) : (
           <CategoriesView
@@ -659,10 +738,13 @@ export function App() {
             icon={<Layers size={20} strokeWidth={1.8} aria-hidden />}
           />
           <TabButton
-            label="添加"
-            active={false}
-            onClick={() => setEditor({ dish: null })}
-            icon={<Plus size={20} strokeWidth={1.8} aria-hidden />}
+            label="我的"
+            active={tab === "mine"}
+            onClick={() => {
+              setTab("mine");
+              setDetailId(null);
+            }}
+            icon={<UserRound size={20} strokeWidth={1.8} aria-hidden />}
           />
         </div>
       </nav>
@@ -1133,6 +1215,454 @@ function DishRow({
 }
 
 
+/* ---------------- 我的 ---------------- */
+
+function MineRow({
+  icon,
+  label,
+  hint,
+  last,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  hint?: string;
+  last?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      className="flex w-full items-center gap-3 px-4 py-2 text-left active:bg-black/[0.03]"
+    >
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F5F5F7] text-[#1C1C1E]">
+        {icon}
+      </span>
+      <span
+        className={`-mb-2 flex min-w-0 flex-1 items-center gap-2 pb-2 ${
+          last ? "" : "border-b border-black/[0.05]"
+        }`}
+      >
+        <span className="flex-1 truncate text-[15px] font-medium">{label}</span>
+        {hint && (
+          <span className="shrink-0 text-[13px] tabular-nums text-[#8E8E93]">
+            {hint}
+          </span>
+        )}
+        <ChevronRight size={16} aria-hidden className="shrink-0 text-[#C7C7CC]" />
+      </span>
+    </button>
+  );
+}
+
+function MineView({
+  dishes,
+  categories,
+  loading,
+  loadFailed,
+  onRetry,
+  onOpenDish,
+  onGoStatus,
+  onGoCategories,
+  onAddDish,
+  setNotice,
+  defaultTab,
+  onDefaultTabChange,
+  drawOnlyWant,
+  onDrawOnlyWantChange,
+}: {
+  dishes: Dish[];
+  categories: Category[];
+  loading: boolean;
+  loadFailed: boolean;
+  onRetry: () => void;
+  onOpenDish: (id: number) => void;
+  onGoStatus: (status: Status | "all") => void;
+  onGoCategories: () => void;
+  onAddDish: () => void;
+  setNotice: (text: string) => void;
+  defaultTab: Tab;
+  onDefaultTabChange: (tab: Tab) => void;
+  drawOnlyWant: boolean;
+  onDrawOnlyWantChange: (value: boolean) => void;
+}) {
+  // 设置 / 导出单独开页面，不在「我的」页展开
+  const [subPage, setSubPage] = useState<"settings" | "export" | null>(null);
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [subPage]);
+  const countOf = (st: Status) => dishes.filter((d) => d.status === st).length;
+  const doneTimes = dishes.reduce((sum, d) => sum + d.done_count, 0);
+  const videoCount = dishes.filter((d) => d.video_url).length;
+  const imageCount = dishes.reduce((sum, d) => sum + d.image_urls.length, 0);
+  const visibleCategories = categories.filter((c) => c.dimension !== "tag");
+  const recent = dishes.slice(0, 5);
+
+  const stats: { label: string; value: number; status: Status | "all" }[] = [
+    { label: "全部", value: dishes.length, status: "all" },
+    { label: "想做", value: countOf("want"), status: "want" },
+    { label: "做过", value: countOf("done"), status: "done" },
+    { label: "收藏", value: countOf("favorite"), status: "favorite" },
+  ];
+
+  const exportMenu = () => {
+    if (dishes.length === 0) {
+      setNotice("菜单还是空的，先添加一道菜再导出");
+      return;
+    }
+    const payload = {
+      exported_at: new Date().toISOString(),
+      dish_count: dishes.length,
+      categories: visibleCategories.map((c) => ({
+        dimension: c.dimension,
+        name: c.name,
+      })),
+      dishes: dishes.map((d) => ({
+        name: d.name,
+        source: SOURCE_LABEL[d.source],
+        url: d.url,
+        meals: d.meals,
+        type: d.type,
+        main_ingredient: d.main_ingredient,
+        ingredients: d.ingredients,
+        steps: d.steps,
+        note: d.note,
+        status: STATUS_LABEL[d.status],
+        done_count: d.done_count,
+        image_count: d.image_urls.length,
+        has_video: !!d.video_url,
+        created_at: d.created_at,
+      })),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const today = new Date();
+    const stamp = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, "0")}${String(today.getDate()).padStart(2, "0")}`;
+    a.href = url;
+    a.download = `菜单-${stamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    setNotice(`已导出 ${dishes.length} 道菜`);
+  };
+
+  const copyMenuList = async () => {
+    if (dishes.length === 0) {
+      setNotice("菜单还是空的，先添加一道菜再复制");
+      return;
+    }
+    const lines = [`我的菜单 · 共 ${dishes.length} 道`];
+    for (const st of ["favorite", "want", "done"] as Status[]) {
+      const group = dishes.filter((d) => d.status === st);
+      if (group.length === 0) continue;
+      lines.push("", `【${STATUS_LABEL[st]}】${group.length} 道`);
+      for (const d of group) {
+        const meta = [...d.meals, d.type, d.main_ingredient]
+          .filter(Boolean)
+          .join(" · ");
+        lines.push(`- ${d.name}${meta ? `（${meta}）` : ""}`);
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setNotice("菜单清单已复制");
+    } catch {
+      setNotice("复制失败，换个浏览器再试");
+    }
+  };
+
+  const subPageHeader = (title: string) => (
+    <header className="pt-6">
+      <button
+        type="button"
+        aria-label="返回我的"
+        onClick={() => setSubPage(null)}
+        className="flex items-center gap-1 rounded-full bg-[#F5F5F7] py-2 pl-2.5 pr-4 text-sm font-medium"
+      >
+        <ArrowLeft size={17} aria-hidden /> 我的
+      </button>
+      <h1 className="mt-4 text-[34px] font-bold leading-tight tracking-tight">
+        {title}
+      </h1>
+    </header>
+  );
+
+  if (subPage === "settings") {
+    return (
+      <div className="fade-in">
+        {subPageHeader("设置")}
+
+        <section aria-label="通用设置" className="mt-6">
+          <div className="rounded-[28px] bg-[#F5F5F7] px-5 py-5">
+            <p className="text-[15px] font-medium">打开时默认停在</p>
+            <div
+              className="mt-3 flex rounded-full bg-white p-1"
+              role="tablist"
+              aria-label="打开时默认停在"
+            >
+              {(
+                [
+                  ["home", "菜单"],
+                  ["draw", "抽一顿"],
+                  ["mine", "我的"],
+                ] as [Tab, string][]
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={defaultTab === value}
+                  aria-label={`打开时默认停在${label}`}
+                  onClick={() => onDefaultTabChange(value)}
+                  className={`flex-1 rounded-full py-2 text-sm transition ${
+                    defaultTab === value
+                      ? "bg-[#1C1C1E] font-semibold text-white"
+                      : "text-[#8E8E93]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-5 flex items-center gap-3 border-t border-black/[0.05] pt-5">
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-medium">
+                  抽一顿默认只抽想做
+                </span>
+                <span className="mt-0.5 block text-[13px] text-[#AEAEB2]">
+                  打开抽一顿时自动带上「只抽想做」
+                </span>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={drawOnlyWant}
+                aria-label="抽一顿默认只抽想做"
+                onClick={() => onDrawOnlyWantChange(!drawOnlyWant)}
+                className={`relative h-8 w-[52px] shrink-0 rounded-full transition ${
+                  drawOnlyWant ? "bg-[#1C1C1E]" : "bg-[#E5E5EA]"
+                }`}
+              >
+                <span
+                  aria-hidden
+                  className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-all ${
+                    drawOnlyWant ? "left-[24px]" : "left-1"
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section aria-label="数据统计" className="mt-5">
+          <h2 className="px-1 text-[13px] font-medium text-[#8E8E93]">
+            数据统计
+          </h2>
+          <div className="mt-2 rounded-[28px] bg-[#F5F5F7] px-5 py-3">
+            <dl className="text-sm tabular-nums">
+              {[
+                ["菜品总数", `${dishes.length} 道`],
+                [
+                  "想做 / 做过 / 收藏",
+                  `${countOf("want")} / ${countOf("done")} / ${countOf("favorite")}`,
+                ],
+                ["一共做过", `${doneTimes} 次`],
+                ["分类", `${visibleCategories.length} 个`],
+                ["已存原视频", `${videoCount} 道`],
+                ["图片", `${imageCount} 张`],
+              ].map(([k, v], i, arr) => (
+                <div
+                  key={k}
+                  className={`flex items-baseline justify-between gap-4 py-2 ${
+                    i < arr.length - 1 ? "border-b border-black/[0.05]" : ""
+                  }`}
+                >
+                  <dt className="text-[#636366]">{k}</dt>
+                  <dd className="font-medium">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </section>
+
+        <section aria-label="关于菜单" className="mt-5">
+          <h2 className="px-1 text-[13px] font-medium text-[#8E8E93]">
+            关于菜单
+          </h2>
+          <p className="mt-2 px-1 text-sm leading-relaxed text-[#8E8E93]">
+            记录在抖音、小红书看到的好吃的饭，按餐次、类型、主食材分类，想吃时抽一顿。菜品、图片和原视频都保存在这个应用里。
+          </p>
+        </section>
+      </div>
+    );
+  }
+
+  if (subPage === "export") {
+    return (
+      <div className="fade-in">
+        {subPageHeader("导出菜单")}
+        <p className="mt-0.5 text-[13px] tabular-nums text-[#8E8E93]">
+          {dishes.length > 0
+            ? `共 ${dishes.length} 道菜，选一种方式带走`
+            : "菜单还是空的，先添加一道菜再导出"}
+        </p>
+        <div className="mt-6 flex flex-col gap-3">
+          <button
+            type="button"
+            aria-label="导出菜单 JSON 文件"
+            onClick={exportMenu}
+            className="flex items-center gap-4 rounded-[28px] bg-[#1C1C1E] px-5 py-5 text-left text-white active:scale-[0.99]"
+          >
+            <Download size={22} strokeWidth={1.8} aria-hidden className="shrink-0" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold">JSON 文件</span>
+              <span className="mt-0.5 block text-[13px] text-white/60">
+                含分类、食材和做法，适合备份
+              </span>
+            </span>
+            <ChevronRight size={17} aria-hidden className="shrink-0 text-white/40" />
+          </button>
+          <button
+            type="button"
+            aria-label="复制菜单文本清单"
+            onClick={() => void copyMenuList()}
+            className="flex items-center gap-4 rounded-[28px] bg-[#F5F5F7] px-5 py-5 text-left active:scale-[0.99]"
+          >
+            <Copy size={22} strokeWidth={1.8} aria-hidden className="shrink-0" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold">文本清单</span>
+              <span className="mt-0.5 block text-[13px] text-[#8E8E93]">
+                按想做 / 做过 / 收藏复制到剪贴板
+              </span>
+            </span>
+            <ChevronRight size={17} aria-hidden className="shrink-0 text-[#C7C7CC]" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <header className="flex flex-col items-center pt-5 text-center">
+        <span
+          aria-hidden
+          className="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-full bg-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_10px_28px_rgba(0,0,0,0.07)] backdrop-blur-xl"
+        >
+          <ChefHat size={34} strokeWidth={1.3} className="text-[#1C1C1E]/75" />
+        </span>
+        <h1 className="mt-3 text-[28px] font-bold leading-tight tracking-tight">
+          我的菜单
+        </h1>
+        <p className="mt-1 text-sm tabular-nums text-[#8E8E93]">
+          {loading
+            ? "正在打开菜单…"
+            : dishes.length > 0
+              ? `收藏了 ${dishes.length} 道好吃的饭`
+              : "把抖音、小红书看到的好吃的记下来"}
+        </p>
+      </header>
+
+      {loadFailed && !loading ? (
+        <div className="py-16 text-center">
+          <p className="text-sm text-[#8E8E93]">菜单没打开，检查一下网络再试</p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-4 rounded-full bg-[#1C1C1E] px-5 py-2 text-sm font-medium text-white"
+          >
+            重新加载
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* 统计卡：点任意一格去菜单页看对应状态 */}
+          <section
+            aria-label="菜单统计"
+            className="mt-5 grid grid-cols-4 overflow-hidden rounded-[24px] border border-black/[0.03] bg-white/80 shadow-[0_10px_32px_rgba(0,0,0,0.05)] backdrop-blur-xl"
+          >
+            {stats.map((s, i) => (
+              <button
+                key={s.label}
+                type="button"
+                aria-label={`查看${s.label}的菜，共 ${s.value} 道`}
+                onClick={() => onGoStatus(s.status)}
+                className={`flex flex-col items-center gap-1 py-4 active:bg-black/[0.03] ${
+                  i > 0 ? "border-l border-black/[0.03]" : ""
+                }`}
+              >
+                <span className="text-[26px] font-bold leading-none tabular-nums">
+                  {loading ? "–" : s.value}
+                </span>
+                <span className="text-xs text-[#8E8E93]">{s.label}</span>
+              </button>
+            ))}
+          </section>
+
+          {/* 收藏 / 做过 / 最近添加 */}
+          <div className="mt-3">
+            <MineRow
+              icon={<Heart size={17} strokeWidth={1.8} aria-hidden />}
+              label="我的收藏"
+              hint={`${countOf("favorite")} 道`}
+              onClick={() => onGoStatus("favorite")}
+            />
+            <MineRow
+              icon={<Check size={17} strokeWidth={1.8} aria-hidden />}
+              label="做过的菜"
+              hint={`${countOf("done")} 道`}
+              onClick={() => onGoStatus("done")}
+            />
+            <MineRow
+              icon={<Clock size={17} strokeWidth={1.8} aria-hidden />}
+              label="最近添加"
+              hint={recent[0]?.name ?? "还没有"}
+              last
+              onClick={() => {
+                const latest = recent[0];
+                if (latest) onOpenDish(latest.id);
+                else onAddDish();
+              }}
+            />
+          </div>
+
+          {/* 添加 / 分类 / 导出 / 设置 */}
+          <div className="mt-4">
+            <MineRow
+              icon={<Plus size={17} strokeWidth={1.8} aria-hidden />}
+              label="添加菜品"
+              onClick={onAddDish}
+            />
+            <MineRow
+              icon={<LayoutGrid size={17} strokeWidth={1.8} aria-hidden />}
+              label="分类管理"
+              hint={`${visibleCategories.length} 个分类`}
+              onClick={onGoCategories}
+            />
+            <MineRow
+              icon={<Download size={17} strokeWidth={1.8} aria-hidden />}
+              label="导出菜单"
+              onClick={() => setSubPage("export")}
+            />
+            <MineRow
+              icon={<Settings size={17} strokeWidth={1.8} aria-hidden />}
+              label="设置"
+              last
+              onClick={() => setSubPage("settings")}
+            />
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
 /* ---------------- 抽一顿 ---------------- */
 
 // 落定星尘：26 颗金色粒子，位置/方向预先算好（渲染期不随机，不跳动）
@@ -1154,17 +1684,19 @@ function DrawView({
   dishes,
   mealOptions,
   loading,
+  initialOnlyWant,
   onOpenDish,
   onAddDish,
 }: {
   dishes: Dish[];
   mealOptions: string[];
   loading: boolean;
+  initialOnlyWant: boolean;
   onOpenDish: (id: number) => void;
   onAddDish: () => void;
 }) {
   const [meal, setMeal] = useState<string>("all");
-  const [onlyWant, setOnlyWant] = useState(false);
+  const [onlyWant, setOnlyWant] = useState(initialOnlyWant);
   const [drawnId, setDrawnId] = useState<number | null>(null);
   // 卡面正面当前显示的菜（翻到背面时才换，避免翻卡中途跳变）
   const [frontDish, setFrontDish] = useState<Dish | null>(null);
