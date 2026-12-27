@@ -1,0 +1,8 @@
+{
+  "description": "一个记录和分类抖音、小红书上看到的好吃菜品的个人菜单应用。",
+  "entry": "client/dist/index.html",
+  "name": "菜单",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "cai-dan"
+}

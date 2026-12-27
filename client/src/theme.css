@@ -1,0 +1,324 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+}
+
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #f5f5f7;
+  --text: #1c1c1e;
+  --dim: #8e8e93;
+  --border: rgba(0, 0, 0, 0.06);
+  --accent: #1c1c1e;
+  --on-accent: #ffffff;
+  --radius: 24px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+body {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: var(--text);
+  background: var(--bg);
+}
+
+/* 输入框不要浏览器默认方边框和聚焦框：只保留无框或发丝底线 */
+@layer base {
+  input,
+  textarea,
+  select {
+    border: 0 solid transparent;
+  }
+}
+input,
+textarea {
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+input:focus,
+textarea:focus,
+select:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(48px);
+    opacity: 0.4;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.sheet-up {
+  animation: sheet-up 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.fade-in {
+  animation: fade-in 0.2s ease-out;
+}
+
+/* 抽一顿翻卡：双面卡 + rotateY 过渡，GPU 合成 */
+.draw-scene {
+  perspective: 1200px;
+}
+.draw-flip {
+  transform-style: preserve-3d;
+  will-change: transform;
+  transition-property: transform;
+}
+.draw-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.draw-face-front {
+  transform: rotateY(180deg);
+}
+
+/* ---- 抽一顿特效：全 transform/opacity，GPU 合成 ---- */
+
+/* 待机：卡背极光缓慢流动 */
+@keyframes draw-aurora {
+  0% {
+    background-position: 0% 20%;
+  }
+  50% {
+    background-position: 100% 80%;
+  }
+  100% {
+    background-position: 20% 100%;
+  }
+}
+.draw-aurora {
+  background:
+    radial-gradient(90% 60% at 20% 15%, rgba(167, 232, 211, 0.85), transparent 60%),
+    radial-gradient(90% 65% at 85% 40%, rgba(205, 190, 248, 0.85), transparent 62%),
+    radial-gradient(95% 60% at 50% 95%, rgba(252, 205, 222, 0.9), transparent 60%),
+    radial-gradient(70% 50% at 90% 90%, rgba(253, 230, 190, 0.8), transparent 60%);
+  background-size: 190% 190%;
+  animation: draw-aurora 11s ease-in-out infinite alternate;
+}
+
+/* 待机：玻璃圆呼吸微光 */
+@keyframes draw-breathe {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.85),
+      0 0 0 0 rgba(255, 255, 255, 0);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      0 0 26px 4px rgba(255, 255, 255, 0.55);
+    transform: scale(1.035);
+  }
+}
+.draw-breathe {
+  animation: draw-breathe 4.6s ease-in-out infinite;
+}
+
+/* 待机：金色星点轻闪 */
+@keyframes draw-twinkle {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.82) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12) rotate(14deg);
+  }
+}
+.draw-twinkle {
+  animation: draw-twinkle 3.4s ease-in-out infinite;
+}
+
+/* 蓄势/翻卡：全息流光扫过卡面 */
+@keyframes draw-sheen {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(240%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+.draw-sheen-band {
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.35) 30%,
+    rgba(255, 236, 190, 0.85) 50%,
+    rgba(214, 240, 255, 0.45) 68%,
+    transparent 100%
+  );
+  animation: draw-sheen 0.5s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 蓄势/落定：金色光晕从卡后扩散 */
+@keyframes draw-halo {
+  0% {
+    transform: scale(0.66);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+.draw-halo {
+  background: radial-gradient(
+    50% 50% at 50% 50%,
+    rgba(255, 224, 160, 0.75) 0%,
+    rgba(240, 205, 130, 0.45) 42%,
+    rgba(232, 213, 250, 0.22) 64%,
+    transparent 78%
+  );
+  animation: draw-halo 1s cubic-bezier(0.22, 0.68, 0.32, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 蓄势/落定：金色光环描边向外扩散 */
+@keyframes draw-ring {
+  0% {
+    transform: scale(0.97);
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.16);
+    opacity: 0;
+  }
+}
+.draw-ring {
+  border: 1.5px solid rgba(201, 168, 106, 0.85);
+  box-shadow:
+    0 0 22px rgba(222, 190, 120, 0.55),
+    inset 0 0 22px rgba(222, 190, 120, 0.3);
+  animation: draw-ring 0.95s cubic-bezier(0.22, 0.68, 0.32, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 落定：金色星尘飘散 */
+@keyframes draw-particle {
+  0% {
+    transform: translate(0, 0) scale(0.4) rotate(0deg);
+    opacity: 0;
+  }
+  16% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--tx), var(--ty)) scale(1) rotate(120deg);
+    opacity: 0;
+  }
+}
+.draw-particle {
+  animation: draw-particle 1.1s cubic-bezier(0.16, 0.72, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 定格：菜名分类依次淡入，无位移 */
+@keyframes draw-rise {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.draw-rise {
+  opacity: 0;
+  animation: draw-rise 0.5s cubic-bezier(0.22, 0.68, 0.32, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-up,
+  .fade-in {
+    animation: none;
+  }
+  .draw-flip {
+    transition: none;
+  }
+  .draw-aurora,
+  .draw-breathe,
+  .draw-twinkle,
+  .draw-sheen-band,
+  .draw-halo,
+  .draw-ring,
+  .draw-particle {
+    animation: none;
+  }
+  .draw-rise {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* Phone tap targets: at least 32px tall. */
+@layer base {
+  button,
+  [role="button"],
+  select,
+  summary,
+  input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+}
