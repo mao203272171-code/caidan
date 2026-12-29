@@ -36,6 +36,27 @@
       "when": 1798388411344,
       "tag": "0005_add_dish_images",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798444619295,
+      "tag": "0006_add_cook_logs",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798446025064,
+      "tag": "0007_week_plan_and_shopping_list",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798449503817,
+      "tag": "0008_family_share_feedback_kitchen_ingredients",
+      "breakpoints": true
     }
   ]
 }

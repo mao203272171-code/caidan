@@ -2,7 +2,7 @@
 // actions 同时供页面与 Muse 代录入使用（add_dish / list_dishes / update_dish / delete_dish）。
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
 import * as schema from "./schema";
 
 const sourceEnum = z.enum(["douyin", "xiaohongshu", "other"]);
@@ -40,6 +40,14 @@ const dishSchema = z.object({
   video_size: z.number().nullable(),
   created_at: z.string(),
   updated_at: z.string(),
+});
+
+const shoppingItemSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  source: z.string(),
+  auto: z.boolean(),
+  checked: z.boolean(),
 });
 
 const categorySchema = z.object({
@@ -472,6 +480,242 @@ const dishFields = {
   video: videoInput.optional(),
 };
 
+/* ---------------- 回顾：做菜记录 / 厨艺等级 / 成就徽章 ----------------
+   经验规则（MAO 定）：做一次 +10，第一次做某道菜再 +20，传成品照 +5。
+   经验不落库、由记录实时算：删掉误记的记录，经验自动跟着变，不会算错。 */
+
+const LEVELS = [
+  { level: 1, title: "厨房小白", exp: 0 },
+  { level: 2, title: "开火新手", exp: 50 },
+  { level: 3, title: "家常能手", exp: 150 },
+  { level: 4, title: "拿手好厨", exp: 350 },
+  { level: 5, title: "私房大厨", exp: 700 },
+  { level: 6, title: "家宴主理人", exp: 1200 },
+] as const;
+
+type CookLogRow = typeof schema.cookLogs.$inferSelect;
+
+function dishKeyOf(log: CookLogRow): string {
+  return log.dishId != null ? `id:${log.dishId}` : `name:${log.dishName}`;
+}
+
+function levelOf(exp: number): (typeof LEVELS)[number] {
+  let current: (typeof LEVELS)[number] = LEVELS[0];
+  for (const lv of LEVELS) if (exp >= lv.exp) current = lv;
+  return current;
+}
+
+// 一条记录值多少经验：基础 10 + 成品照 5（首次做这道菜的 +20 单独按道数算）
+function logExp(log: CookLogRow): number {
+  return 10 + (log.photoBlobKey ? 5 : 0);
+}
+
+type BadgeDef = {
+  key: string;
+  name: string;
+  desc: string;
+  goal: number;
+  hidden: boolean;
+  progress: (logs: CookLogRow[]) => number;
+};
+
+const distinctDishes = (logs: CookLogRow[], pred?: (l: CookLogRow) => boolean) =>
+  new Set(logs.filter((l) => !pred || pred(l)).map(dishKeyOf)).size;
+
+const BADGES: BadgeDef[] = [
+  {
+    key: "first_fire",
+    name: "开火大吉",
+    desc: "完成第一条做菜记录",
+    goal: 1,
+    hidden: false,
+    progress: (logs) => Math.min(logs.length, 1),
+  },
+  {
+    key: "keep_word",
+    name: "言出必行",
+    desc: "5 道想做的菜真的做出来",
+    goal: 5,
+    hidden: false,
+    progress: (logs) => distinctDishes(logs),
+  },
+  {
+    key: "beef",
+    name: "牛气冲天",
+    desc: "做过 7 道不同的牛肉菜",
+    goal: 7,
+    hidden: false,
+    progress: (logs) =>
+      distinctDishes(logs, (l) => l.mainIngredient === "牛肉"),
+  },
+  {
+    key: "early_bird",
+    name: "早起的人",
+    desc: "记录第一顿早餐",
+    goal: 1,
+    hidden: false,
+    // 只认实际吃的那一顿；菜的餐次标签（适合当早餐）不算吃过早餐
+    progress: (logs) => (logs.some((l) => l.meal === "早餐") ? 1 : 0),
+  },
+  {
+    key: "chosen",
+    name: "天选之菜",
+    desc: "抽中后真的做了，累计 3 次",
+    goal: 3,
+    hidden: false,
+    progress: (logs) => logs.filter((l) => l.fromDraw === 1).length,
+  },
+  {
+    key: "midnight",
+    name: "深夜食堂",
+    desc: "晚上 10 点后开火",
+    goal: 1,
+    hidden: true,
+    progress: (logs) =>
+      logs.some((l) => l.cookedHour != null && l.cookedHour >= 22) ? 1 : 0,
+  },
+];
+
+function computeReview(logs: CookLogRow[]) {
+  const distinct = distinctDishes(logs);
+  const exp =
+    logs.reduce((sum, l) => sum + logExp(l), 0) + distinct * 20;
+  const current = levelOf(exp);
+  const next = LEVELS.find((lv) => lv.exp > exp) ?? null;
+  const expToNext = next ? next.exp - exp : 0;
+  // 再做几道新菜能升级：一道新菜首次做 = 30 经验
+  const newDishesToNext = next ? Math.ceil(expToNext / 30) : 0;
+  return {
+    exp,
+    level: current.level,
+    level_title: current.title,
+    level_exp: current.exp,
+    next_level: next?.level ?? null,
+    next_level_title: next?.title ?? null,
+    next_level_exp: next?.exp ?? null,
+    exp_to_next: expToNext,
+    new_dishes_to_next: newDishesToNext,
+    total_cooks: logs.length,
+    distinct_dishes: distinct,
+    badges: BADGES.map((b) => {
+      const progress = Math.min(b.progress(logs), b.goal);
+      return {
+        key: b.key,
+        name: b.name,
+        desc: b.desc,
+        goal: b.goal,
+        progress,
+        unlocked: progress >= b.goal,
+        hidden: b.hidden,
+      };
+    }),
+  };
+}
+
+// 历史做过次数迁移成记录：只跑一次。旧记录没有真实日期，cooked_date 留空
+//（只计经验和徽章、不进日历），不伪造开火日子。
+async function ensureCookLogsBackfilled(ctx: Ctx): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  const flag = await db
+    .select()
+    .from(schema.meta)
+    .where(eq(schema.meta.key, "cook_logs_backfilled"))
+    .limit(1);
+  if (flag.length > 0) return;
+  const dishRows = await db.select().from(schema.dishes);
+  const rows: (typeof schema.cookLogs.$inferInsert)[] = [];
+  for (const dish of dishRows) {
+    for (let i = 0; i < dish.doneCount; i++) {
+      rows.push({
+        dishId: dish.id,
+        dishName: dish.name,
+        mainIngredient: dish.mainIngredient,
+        meals: dish.meals,
+        meal: null,
+        cookedDate: null,
+        cookedHour: null,
+        photoBlobKey: null,
+        fromDraw: 0,
+        legacy: 1,
+      });
+    }
+  }
+  if (rows.length > 0) await db.insert(schema.cookLogs).values(rows);
+  await db
+    .insert(schema.meta)
+    .values({ key: "cook_logs_backfilled", value: "1" })
+    .onConflictDoNothing();
+}
+
+async function allCookLogs(ctx: Ctx): Promise<CookLogRow[]> {
+  await ensureCookLogsBackfilled(ctx);
+  const db = ctx.db<typeof schema>();
+  return db
+    .select()
+    .from(schema.cookLogs)
+    .orderBy(desc(schema.cookLogs.createdAt), desc(schema.cookLogs.id));
+}
+
+// 服务端兜底的「今天」按上海时间算（客户端会传本地日期，一般用不上）
+function shanghaiNow(): { date: string; hour: number } {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return {
+    date: `${get("year")}-${get("month")}-${get("day")}`,
+    hour: Number(get("hour")) % 24,
+  };
+}
+
+const badgeSchema = z.object({
+  key: z.string(),
+  name: z.string(),
+  desc: z.string(),
+  goal: z.number(),
+  progress: z.number(),
+  unlocked: z.boolean(),
+  hidden: z.boolean(),
+});
+
+const cookLogSchema = z.object({
+  id: z.number(),
+  dish_id: z.number().nullable(),
+  dish_name: z.string(),
+  meal: z.string().nullable(),
+  cooked_date: z.string().nullable(),
+  cooked_hour: z.number().nullable(),
+  photo_url: z.string().nullable(),
+  from_draw: z.boolean(),
+  legacy: z.boolean(),
+  created_at: z.string(),
+});
+
+async function toCookLog(
+  ctx: Ctx,
+  row: CookLogRow,
+): Promise<z.infer<typeof cookLogSchema>> {
+  return {
+    id: row.id,
+    dish_id: row.dishId,
+    dish_name: row.dishName,
+    meal: row.meal,
+    cooked_date: row.cookedDate,
+    cooked_hour: row.cookedHour,
+    photo_url: row.photoBlobKey
+      ? await ctx.blobs.getUrl(row.photoBlobKey).catch(() => null)
+      : null,
+    from_draw: row.fromDraw === 1,
+    legacy: row.legacy === 1,
+    created_at: row.createdAt.toISOString(),
+  };
+}
+
 export const Actions = {
   list_dishes: defineAction({
     description: "列出菜单里的全部菜品（最新在前），含分类、来源、状态与封面。",
@@ -661,12 +905,119 @@ export const Actions = {
     },
   }),
 
+  record_cook: defineAction({
+    description:
+      "记一次做菜：落一条做菜记录（可传成品照 photo、本地日期 cooked_date、小时 cooked_hour、餐次 meal、是否抽一顿抽中的 from_draw），经验按做一次+10/首次做这道菜+20/成品照+5 实时算，返回本次涨的经验、是否升级、新解锁徽章。",
+    request: z.object({
+      dish_id: z.number().int().positive(),
+      cooked_date: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, "日期格式不对")
+        .optional(),
+      cooked_hour: z.number().int().min(0).max(23).optional(),
+      meal: z.string().trim().max(30).nullable().optional(),
+      from_draw: z.boolean().optional(),
+      photo: coverInput.optional(),
+    }),
+    response: z.object({
+      dish: dishSchema,
+      gained_exp: z.number(),
+      exp: z.number(),
+      level: z.number(),
+      level_title: z.string(),
+      leveled_up: z.boolean(),
+      newly_unlocked: z.array(z.string()),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const [dish] = await db
+        .select()
+        .from(schema.dishes)
+        .where(eq(schema.dishes.id, args.dish_id))
+        .limit(1);
+      if (!dish) throw new Error("这道菜不存在了");
+      const fallback = shanghaiNow();
+      if (args.cooked_date) {
+        const [y = 0, m = 0, d = 0] = args.cooked_date.split("-").map(Number);
+        const parsed = new Date(Date.UTC(y, m - 1, d));
+        const valid =
+          parsed.getUTCFullYear() === y &&
+          parsed.getUTCMonth() === m - 1 &&
+          parsed.getUTCDate() === d;
+        if (!valid) throw new Error("日期不对，重新选一下");
+        if (args.cooked_date > fallback.date)
+          throw new Error("还没到那天呢，日期选今天或以前");
+      }
+      const before = computeReview(await allCookLogs(ctx));
+      const photoKey = args.photo ? await storeCover(ctx, args.photo) : null;
+      await db.insert(schema.cookLogs).values({
+        dishId: dish.id,
+        dishName: dish.name,
+        mainIngredient: dish.mainIngredient,
+        meals: dish.meals,
+        meal: args.meal ?? null,
+        cookedDate: args.cooked_date ?? fallback.date,
+        cookedHour: args.cooked_hour ?? fallback.hour,
+        photoBlobKey: photoKey,
+        fromDraw: args.from_draw ? 1 : 0,
+        legacy: 0,
+      });
+      const [updated] = await db
+        .update(schema.dishes)
+        .set({
+          doneCount: sql`${schema.dishes.doneCount} + 1`,
+          status: sql`CASE WHEN ${schema.dishes.status} = 'favorite' THEN 'favorite' ELSE 'done' END`,
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.dishes.id, dish.id))
+        .returning();
+      if (!updated) throw new Error("保存失败，请重试");
+      const after = computeReview(await allCookLogs(ctx));
+      ctx.invalidateQueries();
+      return {
+        dish: await toDish(ctx, updated),
+        gained_exp: after.exp - before.exp,
+        exp: after.exp,
+        level: after.level,
+        level_title: after.level_title,
+        leveled_up: after.level > before.level,
+        newly_unlocked: after.badges
+          .filter(
+            (b) =>
+              b.unlocked &&
+              !before.badges.find((x) => x.key === b.key)?.unlocked,
+          )
+          .map((b) => b.name),
+      };
+    },
+  }),
+
   record_done: defineAction({
-    description: "记录这道菜又做过一次：次数在服务端原子 +1（连点不丢数），状态变为做过（收藏保持收藏）。",
+    description: "记录这道菜又做过一次（记一次做菜的简版，日期按今天）：次数 +1 并落一条做菜记录，状态变为做过（收藏保持收藏）。",
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({ dish: dishSchema }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const [dish] = await db
+        .select()
+        .from(schema.dishes)
+        .where(eq(schema.dishes.id, args.id))
+        .limit(1);
+      if (!dish) throw new Error("这道菜不存在了");
+      await ensureCookLogsBackfilled(ctx);
+      const now = shanghaiNow();
+      await db.insert(schema.cookLogs).values({
+        dishId: dish.id,
+        dishName: dish.name,
+        mainIngredient: dish.mainIngredient,
+        meals: dish.meals,
+        meal: null,
+        cookedDate: now.date,
+        cookedHour: now.hour,
+        photoBlobKey: null,
+        fromDraw: 0,
+        legacy: 0,
+      });
       const [updated] = await db
         .update(schema.dishes)
         .set({
@@ -679,6 +1030,89 @@ export const Actions = {
       if (!updated) throw new Error("这道菜不存在了");
       ctx.invalidateQueries();
       return { dish: await toDish(ctx, updated) };
+    },
+  }),
+
+  get_review: defineAction({
+    description:
+      "回顾数据：厨艺等级与经验进度、成就徽章（含进度）、开火日历（每天做了几次）、最近做菜记录。历史做过次数首次调用时迁移成记录计入经验。",
+    request: z.object({}),
+    response: z.object({
+      exp: z.number(),
+      level: z.number(),
+      level_title: z.string(),
+      level_exp: z.number(),
+      next_level: z.number().nullable(),
+      next_level_title: z.string().nullable(),
+      next_level_exp: z.number().nullable(),
+      exp_to_next: z.number(),
+      new_dishes_to_next: z.number(),
+      total_cooks: z.number(),
+      distinct_dishes: z.number(),
+      badges: z.array(badgeSchema),
+      calendar: z.array(z.object({ date: z.string(), count: z.number() })),
+      recent_logs: z.array(cookLogSchema),
+    }),
+    async handler(ctx) {
+      const logs = await allCookLogs(ctx);
+      const review = computeReview(logs);
+      const byDate = new Map<string, number>();
+      for (const log of logs) {
+        if (log.cookedDate)
+          byDate.set(log.cookedDate, (byDate.get(log.cookedDate) ?? 0) + 1);
+      }
+      return {
+        ...review,
+        calendar: [...byDate.entries()]
+          .map(([date, count]) => ({ date, count }))
+          .sort((a, b) => a.date.localeCompare(b.date)),
+        recent_logs: await Promise.all(
+          logs.slice(0, 30).map((l) => toCookLog(ctx, l)),
+        ),
+      };
+    },
+  }),
+
+  delete_cook_log: defineAction({
+    description: "删掉一条记错的做菜记录：经验、徽章、日历随之回退，对应菜的做过次数 -1。",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const [log] = await db
+        .select()
+        .from(schema.cookLogs)
+        .where(eq(schema.cookLogs.id, args.id))
+        .limit(1);
+      if (!log) return { ok: true };
+      await db.delete(schema.cookLogs).where(eq(schema.cookLogs.id, args.id));
+      if (log.photoBlobKey) await deleteBlobs(ctx, [log.photoBlobKey]);
+      if (log.dishId != null) {
+        const remaining = await db
+          .select()
+          .from(schema.cookLogs)
+          .where(eq(schema.cookLogs.dishId, log.dishId));
+        const [dish] = await db
+          .select()
+          .from(schema.dishes)
+          .where(eq(schema.dishes.id, log.dishId))
+          .limit(1);
+        if (dish) {
+          await db
+            .update(schema.dishes)
+            .set({
+              doneCount: Math.max(0, dish.doneCount - 1),
+              status:
+                remaining.length === 0 && dish.status === "done"
+                  ? "want"
+                  : dish.status,
+              updatedAt: new Date(),
+            })
+            .where(eq(schema.dishes.id, dish.id));
+        }
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
     },
   }),
 
@@ -772,6 +1206,17 @@ export const Actions = {
         .from(schema.dishes)
         .where(eq(schema.dishes.id, args.id))
         .limit(1);
+      // 做菜记录保留（荣誉不丢），只断开与这道菜的关联，菜名快照还在
+      await db
+        .update(schema.cookLogs)
+        .set({ dishId: null })
+        .where(eq(schema.cookLogs.dishId, args.id));
+      await db
+        .delete(schema.weekPlan)
+        .where(eq(schema.weekPlan.dishId, args.id));
+      await db
+        .delete(schema.dishOrders)
+        .where(eq(schema.dishOrders.dishId, args.id));
       await db.delete(schema.dishes).where(eq(schema.dishes.id, args.id));
       if (existing) {
         await deleteBlobs(ctx, [
@@ -897,7 +1342,787 @@ export const Actions = {
       return { ok: true };
     },
   }),
+
+  /* ---------------- 一周菜单 / 买菜清单 / 月报 ---------------- */
+
+  get_week_plan: defineAction({
+    description:
+      "取某一周（start_date 为周一，YYYY-MM-DD）的排菜：每天午餐/晚餐各排了哪道菜。",
+    request: z.object({
+      start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "日期格式不对"),
+    }),
+    response: z.object({
+      slots: z.array(
+        z.object({
+          plan_date: z.string(),
+          meal: z.string(),
+          dish_id: z.number(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const end = addDays(args.start_date, 7);
+      const rows = await db
+        .select()
+        .from(schema.weekPlan)
+        .where(
+          and(
+            gte(schema.weekPlan.planDate, args.start_date),
+            lt(schema.weekPlan.planDate, end),
+          ),
+        )
+        .orderBy(asc(schema.weekPlan.planDate), asc(schema.weekPlan.id));
+      return {
+        slots: rows.map((r) => ({
+          plan_date: r.planDate,
+          meal: r.meal,
+          dish_id: r.dishId,
+        })),
+      };
+    },
+  }),
+
+  set_week_plan: defineAction({
+    description:
+      "给某天某餐排一道菜（dish_id 为 null 表示清空这个位置），同一位置重复排会替换。",
+    request: z.object({
+      plan_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "日期格式不对"),
+      meal: z.enum(["午餐", "晚餐"]),
+      dish_id: z.number().int().positive().nullable(),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      if (args.dish_id == null) {
+        await db
+          .delete(schema.weekPlan)
+          .where(
+            and(
+              eq(schema.weekPlan.planDate, args.plan_date),
+              eq(schema.weekPlan.meal, args.meal),
+            ),
+          );
+      } else {
+        const [dish] = await db
+          .select()
+          .from(schema.dishes)
+          .where(eq(schema.dishes.id, args.dish_id))
+          .limit(1);
+        if (!dish) throw new Error("这道菜不存在了");
+        await db
+          .insert(schema.weekPlan)
+          .values({
+            planDate: args.plan_date,
+            meal: args.meal,
+            dishId: args.dish_id,
+          })
+          .onConflictDoUpdate({
+            target: [schema.weekPlan.planDate, schema.weekPlan.meal],
+            set: { dishId: args.dish_id },
+          });
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  list_shopping: defineAction({
+    description: "列出买菜清单（未买的在前），含来源菜名和是否已买。",
+    request: z.object({}),
+    response: z.object({ items: z.array(shoppingItemSchema) }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.shoppingItems)
+        .orderBy(
+          asc(schema.shoppingItems.checked),
+          asc(schema.shoppingItems.id),
+        );
+      return { items: rows.map(toShoppingItem) };
+    },
+  }),
+
+  generate_shopping: defineAction({
+    description:
+      "按某一周（start_date 为周一）排好的菜合并食材生成买菜清单：同名食材合并、标注用在哪道菜；已勾选和手动加的不动。",
+    request: z.object({
+      start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "日期格式不对"),
+    }),
+    response: z.object({
+      items: z.array(shoppingItemSchema),
+      dish_count: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const end = addDays(args.start_date, 7);
+      const slots = await db
+        .select()
+        .from(schema.weekPlan)
+        .where(
+          and(
+            gte(schema.weekPlan.planDate, args.start_date),
+            lt(schema.weekPlan.planDate, end),
+          ),
+        );
+      const dishIds = [...new Set(slots.map((s) => s.dishId))];
+      const dishRows = await db.select().from(schema.dishes);
+      const byId = new Map(dishRows.map((d) => [d.id, d]));
+      // 合并食材：名字 -> 用到的菜名集合
+      const merged = new Map<string, Set<string>>();
+      for (const id of dishIds) {
+        const dish = byId.get(id);
+        if (!dish) continue;
+        for (const name of parseIngredients(dish.ingredients)) {
+          if (!merged.has(name)) merged.set(name, new Set());
+          merged.get(name)?.add(dish.name);
+        }
+      }
+      // 清掉旧的自动未勾选项，已勾选/手动保留；同名已存在的跳过
+      const existing = await db.select().from(schema.shoppingItems);
+      for (const item of existing) {
+        if (item.auto === 1 && item.checked === 0) {
+          await db
+            .delete(schema.shoppingItems)
+            .where(eq(schema.shoppingItems.id, item.id));
+        }
+      }
+      const keepNames = new Set(
+        existing
+          .filter((i) => i.auto === 0 || i.checked === 1)
+          .map((i) => i.name),
+      );
+      const inserts = [...merged.entries()]
+        .filter(([name]) => !keepNames.has(name))
+        .map(([name, sources]) => ({
+          name,
+          source: [...sources].join("、"),
+          auto: 1,
+          checked: 0,
+        }));
+      if (inserts.length > 0)
+        await db.insert(schema.shoppingItems).values(inserts);
+      const rows = await db
+        .select()
+        .from(schema.shoppingItems)
+        .orderBy(
+          asc(schema.shoppingItems.checked),
+          asc(schema.shoppingItems.id),
+        );
+      ctx.invalidateQueries();
+      return { items: rows.map(toShoppingItem), dish_count: dishIds.length };
+    },
+  }),
+
+  add_shopping_item: defineAction({
+    description: "手动往买菜清单加一样东西。",
+    request: z.object({ name: z.string().trim().min(1).max(60) }),
+    response: z.object({ items: z.array(shoppingItemSchema) }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      await db.insert(schema.shoppingItems).values({
+        name: args.name,
+        source: "",
+        auto: 0,
+        checked: 0,
+      });
+      const rows = await db
+        .select()
+        .from(schema.shoppingItems)
+        .orderBy(
+          asc(schema.shoppingItems.checked),
+          asc(schema.shoppingItems.id),
+        );
+      ctx.invalidateQueries();
+      return { items: rows.map(toShoppingItem) };
+    },
+  }),
+
+  update_shopping_item: defineAction({
+    description: "勾选/取消勾选买菜清单里的一样东西。",
+    request: z.object({
+      id: z.number().int().positive(),
+      checked: z.boolean(),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.shoppingItems)
+        .set({ checked: args.checked ? 1 : 0 })
+        .where(eq(schema.shoppingItems.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  delete_shopping_item: defineAction({
+    description: "从买菜清单删掉一样东西。",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.shoppingItems)
+        .where(eq(schema.shoppingItems.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  clear_checked_shopping: defineAction({
+    description: "清掉买菜清单里已勾选（买好了）的东西。",
+    request: z.object({}),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.shoppingItems)
+        .where(eq(schema.shoppingItems.checked, 1));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  get_monthly_report: defineAction({
+    description:
+      "某月（month 为 YYYY-MM）的厨房月报：做了几顿、开火几天、新学几道、最常做的菜、等级经验。",
+    request: z.object({
+      month: z.string().regex(/^\d{4}-\d{2}$/, "月份格式不对"),
+    }),
+    response: z.object({
+      month: z.string(),
+      cooks: z.number(),
+      fire_days: z.number(),
+      new_dishes: z.array(z.string()),
+      top_dishes: z.array(
+        z.object({ name: z.string(), count: z.number() }),
+      ),
+      exp: z.number(),
+      level: z.number(),
+      level_title: z.string(),
+      badges_unlocked: z.number(),
+      badges_total: z.number(),
+    }),
+    async handler(ctx, args) {
+      const logs = await allCookLogs(ctx);
+      const inMonth = logs.filter(
+        (l) => l.cookedDate != null && l.cookedDate.startsWith(args.month),
+      );
+      const fireDays = new Set(inMonth.map((l) => l.cookedDate)).size;
+      // 新学：这道菜的第一条带日期记录落在这个月
+      const firstDateByDish = new Map<string, string>();
+      for (const l of logs) {
+        if (!l.cookedDate) continue;
+        const key = dishKeyOf(l);
+        const prev = firstDateByDish.get(key);
+        if (!prev || l.cookedDate < prev) firstDateByDish.set(key, l.cookedDate);
+      }
+      const nameByKey = new Map(logs.map((l) => [dishKeyOf(l), l.dishName]));
+      const newDishes = [...firstDateByDish.entries()]
+        .filter(([, date]) => date.startsWith(args.month))
+        .map(([key]) => nameByKey.get(key) ?? "")
+        .filter(Boolean);
+      const counts = new Map<string, number>();
+      for (const l of inMonth)
+        counts.set(l.dishName, (counts.get(l.dishName) ?? 0) + 1);
+      const topDishes = [...counts.entries()]
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 3);
+      const review = computeReview(logs);
+      return {
+        month: args.month,
+        cooks: inMonth.length,
+        fire_days: fireDays,
+        new_dishes: newDishes,
+        top_dishes: topDishes,
+        exp: review.exp,
+        level: review.level,
+        level_title: review.level_title,
+        badges_unlocked: review.badges.filter((b) => b.unlocked).length,
+        badges_total: review.badges.length,
+      };
+    },
+  }),
+
+  /* ---------------- 家人共享 / 帮助反馈 / 厨房食材 ---------------- */
+
+  get_family: defineAction({
+    description:
+      "家人共享状态：成员名单、家人点菜标记；邀请码只给主人看（家人扫码后凭码加入）。",
+    request: z.object({}),
+    response: z.object({
+      is_owner: z.boolean(),
+      invite_code: z.string().nullable(),
+      members: z.array(
+        z.object({ id: z.number(), name: z.string(), joined_at: z.string() }),
+      ),
+      orders: z.array(
+        z.object({
+          id: z.number(),
+          dish_id: z.number(),
+          dish_name: z.string(),
+          member_name: z.string(),
+          created_at: z.string(),
+        }),
+      ),
+      my_member_name: z.string().nullable(),
+    }),
+    async handler(ctx) {
+      return familyState(ctx);
+    },
+  }),
+
+  generate_invite: defineAction({
+    description:
+      "生成（或重新生成）家人邀请码：旧码立刻失效，家人凭新码加入。仅主人可操作。",
+    request: z.object({}),
+    response: z.object({ invite_code: z.string() }),
+    async handler(ctx) {
+      requireOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      const code = makeInviteCode();
+      await db
+        .insert(schema.meta)
+        .values({ key: "family_invite_code", value: code })
+        .onConflictDoUpdate({
+          target: schema.meta.key,
+          set: { value: code },
+        });
+      ctx.invalidateQueries();
+      return { invite_code: code };
+    },
+  }),
+
+  revoke_invite: defineAction({
+    description: "撤销家人邀请码：撤销后没人能再凭旧码加入，已加入的家人不受影响。仅主人可操作。",
+    request: z.object({}),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx): Promise<{ ok: true }> {
+      requireOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.meta)
+        .where(eq(schema.meta.key, "family_invite_code"));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  join_family: defineAction({
+    description:
+      "凭邀请码加入家人共享：填名字（已验证身份时自动用其名字），加入后可看菜单、点菜、看一周菜单。",
+    request: z.object({
+      code: z.string().trim().min(1, "填一下邀请码").max(30),
+      name: z.string().trim().max(30).optional(),
+    }),
+    response: z.object({ member_name: z.string() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const [invite] = await db
+        .select()
+        .from(schema.meta)
+        .where(eq(schema.meta.key, "family_invite_code"))
+        .limit(1);
+      if (!invite || normalizeCode(args.code) !== normalizeCode(invite.value)) {
+        throw new Error("邀请码不对，问主人要最新的");
+      }
+      const identity = viewerIdentity(ctx);
+      const name = (identity.name ?? args.name ?? "").trim();
+      if (!name) throw new Error("填一下你的名字，点菜时主人能认出来");
+      const members = await db.select().from(schema.familyMembers);
+      const mine = identity.museId
+        ? members.find((m) => m.museId === identity.museId)
+        : members.find((m) => m.name === name);
+      if (mine) {
+        if (mine.name !== name) {
+          await db
+            .update(schema.familyMembers)
+            .set({ name })
+            .where(eq(schema.familyMembers.id, mine.id));
+          await db
+            .update(schema.dishOrders)
+            .set({ memberName: name })
+            .where(eq(schema.dishOrders.memberName, mine.name));
+        }
+        ctx.invalidateQueries();
+        return { member_name: name };
+      }
+      await db.insert(schema.familyMembers).values({
+        name,
+        museId: identity.museId,
+      });
+      ctx.invalidateQueries();
+      return { member_name: name };
+    },
+  }),
+
+  remove_family_member: defineAction({
+    description: "把一位家人移出共享（其点菜标记一并清掉）。仅主人可操作。",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      requireOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      const [member] = await db
+        .select()
+        .from(schema.familyMembers)
+        .where(eq(schema.familyMembers.id, args.id))
+        .limit(1);
+      if (member) {
+        await db
+          .delete(schema.dishOrders)
+          .where(eq(schema.dishOrders.memberName, member.name));
+        await db
+          .delete(schema.familyMembers)
+          .where(eq(schema.familyMembers.id, args.id));
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  toggle_order: defineAction({
+    description:
+      "家人点菜：给一道菜标「想吃这个」，再点一次取消。主人能看到谁点了什么。",
+    request: z.object({
+      dish_id: z.number().int().positive(),
+      member_name: z.string().trim().max(30).optional(),
+    }),
+    response: z.object({ ordered: z.boolean() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const [dish] = await db
+        .select()
+        .from(schema.dishes)
+        .where(eq(schema.dishes.id, args.dish_id))
+        .limit(1);
+      if (!dish) throw new Error("这道菜不存在了");
+      const identity = viewerIdentity(ctx);
+      const members = await db.select().from(schema.familyMembers);
+      let memberName: string;
+      if (identity.isOwner) {
+        memberName = "我";
+      } else {
+        const mine = identity.museId
+          ? members.find((m) => m.museId === identity.museId)
+          : members.find((m) => m.name === (args.member_name ?? "").trim());
+        if (!mine) throw new Error("先凭邀请码加入家人共享，再点菜");
+        memberName = mine.name;
+      }
+      const [existing] = await db
+        .select()
+        .from(schema.dishOrders)
+        .where(
+          and(
+            eq(schema.dishOrders.dishId, args.dish_id),
+            eq(schema.dishOrders.memberName, memberName),
+          ),
+        )
+        .limit(1);
+      if (existing) {
+        await db
+          .delete(schema.dishOrders)
+          .where(eq(schema.dishOrders.id, existing.id));
+        ctx.invalidateQueries();
+        return { ordered: false };
+      }
+      await db.insert(schema.dishOrders).values({
+        dishId: args.dish_id,
+        memberName,
+        museId: identity.museId,
+      });
+      ctx.invalidateQueries();
+      return { ordered: true };
+    },
+  }),
+
+  clear_orders: defineAction({
+    description: "清掉全部家人点菜标记（比如这顿做完了）。仅主人可操作。",
+    request: z.object({}),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx): Promise<{ ok: true }> {
+      requireOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.dishOrders);
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  submit_feedback: defineAction({
+    description: "提交一条帮助与反馈，落库保存，主人在帮助页能看到。",
+    request: z.object({
+      content: z.string().trim().min(1, "写点什么再提交").max(2000),
+      author_name: z.string().trim().max(30).optional(),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      const identity = viewerIdentity(ctx);
+      await db.insert(schema.feedback).values({
+        content: args.content,
+        authorName:
+          identity.name ??
+          args.author_name?.trim() ??
+          (identity.isOwner ? "主人" : ""),
+      });
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  list_feedback: defineAction({
+    description: "列出收到的反馈（仅主人可见，家人打开时返回空）。",
+    request: z.object({}),
+    response: z.object({
+      items: z.array(
+        z.object({
+          id: z.number(),
+          content: z.string(),
+          author_name: z.string(),
+          created_at: z.string(),
+        }),
+      ),
+    }),
+    async handler(ctx) {
+      if (!viewerIdentity(ctx).isOwner) return { items: [] };
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.feedback)
+        .orderBy(desc(schema.feedback.createdAt), desc(schema.feedback.id))
+        .limit(50);
+      return {
+        items: rows.map((r) => ({
+          id: r.id,
+          content: r.content,
+          author_name: r.authorName,
+          created_at: r.createdAt.toISOString(),
+        })),
+      };
+    },
+  }),
+
+  list_kitchen_ingredients: defineAction({
+    description:
+      "列出厨房常用食材（冰箱推荐的点选清单），首次打开自动备好常见食材。",
+    request: z.object({}),
+    response: z.object({
+      ingredients: z.array(z.object({ id: z.number(), name: z.string() })),
+    }),
+    async handler(ctx) {
+      await ensureKitchenIngredients(ctx);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.kitchenIngredients)
+        .orderBy(
+          asc(schema.kitchenIngredients.sort),
+          asc(schema.kitchenIngredients.id),
+        );
+      return {
+        ingredients: rows.map((r) => ({ id: r.id, name: r.name })),
+      };
+    },
+  }),
+
+  add_kitchen_ingredient: defineAction({
+    description: "往厨房常用食材里加一样（冰箱推荐里就能点选它）。",
+    request: z.object({
+      name: z.string().trim().min(1, "食材名不能为空").max(20),
+    }),
+    response: z.object({
+      ingredients: z.array(z.object({ id: z.number(), name: z.string() })),
+    }),
+    async handler(ctx, args) {
+      await ensureKitchenIngredients(ctx);
+      const db = ctx.db<typeof schema>();
+      const existing = await db.select().from(schema.kitchenIngredients);
+      if (existing.some((i) => i.name === args.name)) {
+        throw new Error(`「${args.name}」已经有了`);
+      }
+      await db.insert(schema.kitchenIngredients).values({
+        name: args.name,
+        sort: existing.length,
+      });
+      const rows = await db
+        .select()
+        .from(schema.kitchenIngredients)
+        .orderBy(
+          asc(schema.kitchenIngredients.sort),
+          asc(schema.kitchenIngredients.id),
+        );
+      ctx.invalidateQueries();
+      return {
+        ingredients: rows.map((r) => ({ id: r.id, name: r.name })),
+      };
+    },
+  }),
+
+  delete_kitchen_ingredient: defineAction({
+    description: "从厨房常用食材里删掉一样（冰箱推荐里不再出现）。",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args): Promise<{ ok: true }> {
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.kitchenIngredients)
+        .where(eq(schema.kitchenIngredients.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
 } satisfies ActionsModule;
+
+
+/* ---------------- 家人共享小工具 ---------------- */
+
+// 谁在操作：主人 / 已验证的家人（peer 或主人代家人）/ 分享访客。
+// 没有 viewer 的是主人自己的 Muse 代操作，按主人算。
+function viewerIdentity(ctx: Ctx): {
+  isOwner: boolean;
+  museId: string | null;
+  name: string | null;
+} {
+  const v = ctx.viewer;
+  if (!v) return { isOwner: true, museId: null, name: null };
+  if (v.source === "peer")
+    return { isOwner: false, museId: v.museId, name: v.name ?? null };
+  if (v.source === "local" && v.onBehalfOf)
+    return {
+      isOwner: false,
+      museId: v.onBehalfOf.museId,
+      name: v.onBehalfOf.name ?? null,
+    };
+  return { isOwner: v.isOwner, museId: null, name: null };
+}
+
+function requireOwner(ctx: Ctx): void {
+  if (!viewerIdentity(ctx).isOwner) throw new Error("只有主人能做这个操作");
+}
+
+function makeInviteCode(): string {
+  const chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  let raw = "";
+  for (let i = 0; i < 8; i++)
+    raw += chars[Math.floor(Math.random() * chars.length)];
+  return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+}
+
+function normalizeCode(code: string): string {
+  return code.replace(/[\s-]/g, "").toUpperCase();
+}
+
+async function familyState(ctx: Ctx) {
+  const db = ctx.db<typeof schema>();
+  const identity = viewerIdentity(ctx);
+  const [invite] = await db
+    .select()
+    .from(schema.meta)
+    .where(eq(schema.meta.key, "family_invite_code"))
+    .limit(1);
+  const members = await db
+    .select()
+    .from(schema.familyMembers)
+    .orderBy(asc(schema.familyMembers.id));
+  const orderRows = await db
+    .select()
+    .from(schema.dishOrders)
+    .orderBy(desc(schema.dishOrders.createdAt), desc(schema.dishOrders.id));
+  const dishRows = await db.select().from(schema.dishes);
+  const dishName = new Map(dishRows.map((d) => [d.id, d.name]));
+  const mine = identity.museId
+    ? members.find((m) => m.museId === identity.museId)
+    : undefined;
+  return {
+    is_owner: identity.isOwner,
+    // 邀请码只给主人看，家人凭码加入后不需要再看到它
+    invite_code: identity.isOwner ? (invite?.value ?? null) : null,
+    members: members.map((m) => ({
+      id: m.id,
+      name: m.name,
+      joined_at: m.createdAt.toISOString(),
+    })),
+    orders: orderRows
+      .filter((o) => dishName.has(o.dishId))
+      .map((o) => ({
+        id: o.id,
+        dish_id: o.dishId,
+        dish_name: dishName.get(o.dishId) ?? "",
+        member_name: o.memberName,
+        created_at: o.createdAt.toISOString(),
+      })),
+    my_member_name: mine?.name ?? null,
+  };
+}
+
+const DEFAULT_KITCHEN_INGREDIENTS = [
+  "牛肉", "鸡蛋", "番茄", "鸡肉", "土豆", "娃娃菜", "香菇", "生菜",
+  "洋葱", "木耳", "白菜", "虾", "猪肉", "豆腐", "青菜", "胡萝卜",
+  "玉米", "葱",
+];
+
+async function ensureKitchenIngredients(ctx: Ctx): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  const flag = await db
+    .select()
+    .from(schema.meta)
+    .where(eq(schema.meta.key, "kitchen_ingredients_seeded"))
+    .limit(1);
+  if (flag.length > 0) return;
+  await db.insert(schema.kitchenIngredients).values(
+    DEFAULT_KITCHEN_INGREDIENTS.map((name, i) => ({ name, sort: i })),
+  );
+  await db
+    .insert(schema.meta)
+    .values({ key: "kitchen_ingredients_seeded", value: "1" })
+    .onConflictDoNothing();
+}
+
+function toShoppingItem(row: typeof schema.shoppingItems.$inferSelect) {
+  return {
+    id: row.id,
+    name: row.name,
+    source: row.source,
+    auto: row.auto === 1,
+    checked: row.checked === 1,
+  };
+}
+
+function addDays(dateStr: string, days: number): string {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+// 把食材文本拆成食材名：去「酱汁：」前缀、去用量和括号说明
+function parseIngredients(text: string): string[] {
+  const names: string[] = [];
+  for (const line of text.split("\n")) {
+    const body = line.includes("：")
+      ? line.slice(line.indexOf("：") + 1)
+      : line.includes(":")
+        ? line.slice(line.indexOf(":") + 1)
+        : line;
+    for (const part of body.split(/[、，,；;]/)) {
+      let name = part
+        .replace(/[（(].*?[）)]/g, "")
+        .replace(/[（(].*$/, "")
+        .replace(/\d+(\.\d+)?\s*(克|g|千卡|大卡|勺|个|根|颗|片|把|ml|毫升|斤|两|只|块|条|包|盒|瓶)?/gi, "")
+        .replace(/少许|适量|若干|半勺|一勺/g, "")
+        .replace(/[-—·\s]+$/g, "")
+        .trim();
+      // 「总热量约369大卡」这类说明行不是食材
+      if (!name || /热量|大卡|千卡|原文|用量/.test(name)) continue;
+      if (name.length > 12) continue;
+      names.push(name);
+    }
+  }
+  return [...new Set(names)];
+}
 
 async function rewriteDishCategory(
   ctx: Ctx,

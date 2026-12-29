@@ -9,19 +9,30 @@ import {
   type TextareaHTMLAttributes,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
+import { SafeAreaTopScrim, useSpaceViewer } from "@hatch/space-sdk/client";
+import QRCodeImport from "react-qr-code";
+
+// react-qr-code 实际是命名导出，类型声明写的默认导出，运行时取命名导出兜底
+const QRCode =
+  (QRCodeImport as unknown as { QRCode?: typeof QRCodeImport }).QRCode ??
+  QRCodeImport;
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
 import {
   ArrowLeft,
+  BarChart3,
   Bookmark,
+  CalendarRange,
+  Camera,
   Check,
   ChefHat,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CircleHelp,
   ClipboardPaste,
-  Clock,
+  CookingPot,
   Copy,
   Download,
   ExternalLink,
@@ -30,21 +41,36 @@ import {
   Film,
   Layers,
   LayoutGrid,
+  Medal,
   Pencil,
+  MessageCircle,
   Play,
   Plus,
+  QrCode,
+  Refrigerator,
+  RefreshCw,
   Search,
   Settings,
+  ShoppingBasket,
+  Shuffle,
   Sparkles,
   Trash2,
+  Trophy,
+  UserPlus,
   UserRound,
+  Users,
   UtensilsCrossed,
-  X,
+  X
 } from "lucide-react";
 
 const FIELDS = actionFields<typeof Actions>();
 
 type Dish = ApiResponse<typeof api, "list_dishes">["dishes"][number];
+type Review = ApiResponse<typeof api, "get_review">;
+type ShoppingItem = ApiResponse<typeof api, "list_shopping">["items"][number];
+type MonthlyReport = ApiResponse<typeof api, "get_monthly_report">;
+type FamilyState = ApiResponse<typeof api, "get_family">;
+type RecordResult = ApiResponse<typeof api, "record_cook">;
 type Category = ApiResponse<typeof api, "list_categories">["categories"][number];
 type Dimension = Category["dimension"];
 type Source = Dish["source"];
@@ -161,13 +187,16 @@ function cleanDishTitle(rawTitle: string): string {
       t = kept[0] ?? t;
     } else if (kept.length > 1) {
       const dishWord =
-        /饭|面|粉|粥|饼|汤|羹|鸡|牛|猪|羊|鸭|鱼|虾|蟹|蛋|豆腐|菜|肉|排骨|蒸|炒|煎|焖|炖|烤|炸|煮|烧|卤|拌|凉|沙拉|蛋糕|饺|包子|馒头|吐司|三明治|汉堡|披萨|年糕|米线|馄饨|肠粉|火锅|麻辣烫/;
+        /饭|面|粉|粥|饼|汤|羹|鸡|牛|猪|羊|鸭|鱼|虾|蟹|蛋(?!白)|豆腐|菜|肉|排骨|蒸|炒|煎|焖|炖|烤|炸|煮|烧|卤|拌|凉|沙拉|蛋糕|饺|包子|馒头|吐司|三明治|汉堡|披萨|年糕|米线|馄饨|肠粉|火锅|麻辣烫/;
       const hype = /好吃|美味|绝|香迷糊|下饭|巨|超|太|快去|一定要|必须|谁懂|家人们|姐妹们/g;
+      // 「低卡高蛋白」这类营养卖点段不是菜名，压分
+      const sellingPoint = /低卡|高蛋白|减脂|低脂|无糖|控卡|低热量|高纤维/;
       let best = kept[0] ?? t;
       let bestScore = -Infinity;
       kept.forEach((s, i) => {
         let score = 0;
         if (dishWord.test(s)) score += 10;
+        if (sellingPoint.test(s)) score -= 8;
         score -= (s.match(hype)?.length ?? 0) * 2;
         if (s.length >= 3 && s.length <= 16) score += 3;
         if (s.length > 24) score -= 4;
@@ -197,7 +226,7 @@ function cleanDishTitle(rawTitle: string): string {
       "$1",
     )
     .replace(/^(.+?)(必须|一定要|都去|快去)(试试|做|吃|收藏|码住|安排).*$/, "$1")
-    .replace(/(巨好吃|超好吃|太好吃了?|好吃到爆|香迷糊了?)$/, "")
+    .replace(/(真的)?(巨好吃|超好吃|太好吃了?|好吃到爆|香迷糊了?|绝了|绝绝子)$/, "")
     .replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, "");
   t = t
     .replace(/(的做法|做法大全|教程|教学|分享)$/, "")
@@ -252,7 +281,7 @@ function analyzeShareText(raw: string): ShareAnalysis {
     ingredient = "猪肉";
   else if (/虾|鱼|蟹|贝|蛤|鱿|蚝|鲍|海鲜/.test(name)) ingredient = "鱼虾";
   else if (/鸡(?!蛋)/.test(name)) ingredient = "鸡肉";
-  else if (/蛋/.test(name)) ingredient = "鸡蛋";
+  else if (/蛋(?!白)/.test(name)) ingredient = "鸡蛋";
   else if (/羊|鸭|鹅/.test(name)) ingredient = "其他";
   else if (
     /豆腐|青菜|白菜|菠菜|生菜|黄瓜|茄子|土豆|番茄|西红柿|蘑菇|香菇|金针菇|娃娃菜|西兰花|花菜|豆角|四季豆|胡萝卜|萝卜|冬瓜|南瓜|玉米|葱|呛锅面|阳春面|素/.test(
@@ -267,6 +296,64 @@ function analyzeShareText(raw: string): ShareAnalysis {
     meals = ["早餐"];
 
   return { name, url, source, meals, type, ingredient };
+}
+
+/* ---------------- 回顾小工具 ---------------- */
+
+// 本地日期 YYYY-MM-DD（开火日历按用户本地日子算）
+function localDateStr(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+// 抽一顿点了「就它了」先记在本机：之后记这道菜时自动带上「抽中的」
+function saveDrawnMark(dishId: number) {
+  try {
+    window.localStorage.setItem(
+      "cai-dan-drawn",
+      JSON.stringify({ dishId, date: localDateStr(new Date()) }),
+    );
+  } catch {
+    // 存不了就不自动带，记一次时可手动打开开关
+  }
+}
+function isDrawnToday(dishId: number): boolean {
+  try {
+    const raw = window.localStorage.getItem("cai-dan-drawn");
+    if (!raw) return false;
+    const v = JSON.parse(raw) as { dishId?: unknown; date?: unknown };
+    return v.dishId === dishId && v.date === localDateStr(new Date());
+  } catch {
+    return false;
+  }
+}
+
+// 连续开火周数：周一到周日算一周；本周还没开火不算断，从上周往前数
+function streakWeeks(calendar: { date: string; count: number }[]): number {
+  const fired = new Set(calendar.map((c) => c.date));
+  if (fired.size === 0) return 0;
+  const mondayOf = (d: Date) => {
+    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const offset = (x.getDay() + 6) % 7; // 周一为一周开始
+    x.setDate(x.getDate() - offset);
+    return x;
+  };
+  const weekFired = (monday: Date) => {
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday);
+      d.setDate(d.getDate() + i);
+      if (fired.has(localDateStr(d))) return true;
+    }
+    return false;
+  };
+  let cursor = mondayOf(new Date());
+  if (!weekFired(cursor)) cursor.setDate(cursor.getDate() - 7);
+  let weeks = 0;
+  while (weekFired(cursor)) {
+    weeks++;
+    cursor.setDate(cursor.getDate() - 7);
+  }
+  return weeks;
 }
 
 type Tab = "home" | "categories" | "draw" | "mine";
@@ -292,6 +379,82 @@ function saveSetting(key: string, value: string) {
     window.localStorage.setItem(key, value);
   } catch {
     // 存不了也不挡使用，本次打开内仍然生效
+  }
+}
+
+// 刷新后停留在当前页面：当前视图（底栏页 / 详情 / 设置·导出子页 / 编辑）记在
+// sessionStorage，刷新只重新取数据、不跳回首页。关掉页面重新打开不恢复，
+// 仍按「打开时默认停在」设置走。
+type MineSubPage =
+  | "settings"
+  | "review"
+  | "week"
+  | "shopping"
+  | "mastery"
+  | "monthly"
+  | "fridge"
+  | "family"
+  | "help"
+  | "kitchen"
+  | null;
+type SessionView = {
+  tab: Tab;
+  detailId: number | null;
+  mineSubPage: MineSubPage;
+  // null = 没开编辑；dishId null = 新增菜品，数字 = 编辑这道菜
+  editor: { dishId: number | null } | null;
+};
+const SESSION_VIEW_KEY = "cai-dan-session-view";
+
+function isDishId(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
+}
+
+function readSessionView(): SessionView | null {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_VIEW_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const v = parsed as Record<string, unknown>;
+    const tab: Tab =
+      v.tab === "categories" || v.tab === "draw" || v.tab === "mine"
+        ? v.tab
+        : "home";
+    const mineSubPage: MineSubPage =
+      v.mineSubPage === "settings" ||
+      v.mineSubPage === "review" ||
+      v.mineSubPage === "week" ||
+      v.mineSubPage === "shopping" ||
+      v.mineSubPage === "mastery" ||
+      v.mineSubPage === "monthly" ||
+      v.mineSubPage === "fridge" ||
+      v.mineSubPage === "family" ||
+      v.mineSubPage === "help" ||
+      v.mineSubPage === "kitchen"
+        ? v.mineSubPage
+        : null;
+    let editor: SessionView["editor"] = null;
+    if (typeof v.editor === "object" && v.editor !== null) {
+      const dishId = (v.editor as Record<string, unknown>).dishId;
+      if (dishId === null || isDishId(dishId)) editor = { dishId };
+    }
+    return {
+      tab,
+      detailId: isDishId(v.detailId) ? v.detailId : null,
+      mineSubPage,
+      editor,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveSessionView(view: SessionView) {
+  try {
+    window.sessionStorage.setItem(SESSION_VIEW_KEY, JSON.stringify(view));
+  } catch {
+    // 存不了就退回旧行为：刷新回默认页，不挡使用
   }
 }
 
@@ -323,8 +486,14 @@ export function App() {
     queryKey: ["categories"],
     queryFn: () => api.list_categories({}),
   });
+  const reviewQuery = useQuery({
+    queryKey: ["review"],
+    queryFn: () => api.get_review({}),
+  });
 
-  const [tab, setTab] = useState<Tab>(() => readDefaultTab());
+  // 刷新恢复：有上次的视图就停在那一页，没有（新打开）才用默认页设置
+  const [restoredView] = useState<SessionView | null>(() => readSessionView());
+  const [tab, setTab] = useState<Tab>(() => restoredView?.tab ?? readDefaultTab());
   const [defaultTab, setDefaultTab] = useState<Tab>(() => readDefaultTab());
   const [drawOnlyWant, setDrawOnlyWant] = useState<boolean>(() =>
     readDrawOnlyWant(),
@@ -334,13 +503,66 @@ export function App() {
   // 餐次是一级入口：全部 / 早餐 / 午餐 / 晚餐 / 加餐
   const [mealFilter, setMealFilter] = useState<string>("all");
   const [subFilters, setSubFilters] = useState<SubFilters>({});
-  const [detailId, setDetailId] = useState<number | null>(null);
-  const [editor, setEditor] = useState<{ dish: Dish | null } | null>(null);
+  const [detailId, setDetailId] = useState<number | null>(
+    () => restoredView?.detailId ?? null,
+  );
+  const [mineSubPage, setMineSubPage] = useState<MineSubPage>(
+    () => restoredView?.mineSubPage ?? null,
+  );
+  const [editor, setEditor] = useState<{ dish: Dish | null } | null>(() =>
+    restoredView?.editor && restoredView.editor.dishId === null
+      ? { dish: null }
+      : null,
+  );
+  // 刷新前在编辑某道菜：等菜品数据回来再把编辑页打开
+  const [pendingEditorDishId, setPendingEditorDishId] = useState<number | null>(
+    () => restoredView?.editor?.dishId ?? null,
+  );
   const [notice, setNotice] = useState("");
+  // 记一次做菜：recordDish 是正在记的菜；pickerOpen 是从回顾页选菜
+  const [recordDish, setRecordDish] = useState<Dish | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  // 升级瞬间翻卡
+  const [levelUp, setLevelUp] = useState<RecordResult | null>(null);
+
+  // 当前视图一变就记下来，刷新后原样恢复
+  useEffect(() => {
+    saveSessionView({
+      tab,
+      detailId,
+      mineSubPage,
+      editor: editor
+        ? { dishId: editor.dish?.id ?? null }
+        : pendingEditorDishId != null
+          ? { dishId: pendingEditorDishId }
+          : null,
+    });
+  }, [tab, detailId, mineSubPage, editor, pendingEditorDishId]);
+
+  // 切底栏页：离开「我的」时设置/导出子页一并收起，再回来是「我的」主页
+  const goTab = (next: Tab) => {
+    setTab(next);
+    if (next !== "mine") setMineSubPage(null);
+  };
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ["dishes"] });
     void queryClient.invalidateQueries({ queryKey: ["categories"] });
+    void queryClient.invalidateQueries({ queryKey: ["review"] });
+  };
+  // 记完一次：经验涨了多少、新徽章、升级翻卡，一次说清
+  const onRecorded = (result: RecordResult) => {
+    invalidate();
+    setRecordDish(null);
+    if (result.leveled_up) {
+      setLevelUp(result);
+    } else if (result.newly_unlocked.length > 0) {
+      setNotice(
+        `+${result.gained_exp} 经验 · 解锁徽章「${result.newly_unlocked.join("」「")}」`,
+      );
+    } else {
+      setNotice(`记上了，+${result.gained_exp} 经验`);
+    }
   };
   const showError = (e: unknown) =>
     setNotice(e instanceof Error ? e.message : "操作失败，请重试");
@@ -348,6 +570,26 @@ export function App() {
   const dishes = dishesQuery.data?.dishes ?? [];
   const categories = categoriesQuery.data?.categories ?? [];
   const detailDish = detailId != null ? dishes.find((d) => d.id === detailId) : undefined;
+
+  // 刷新恢复编辑页：数据回来后打开；菜已被删或用户已先打开别的编辑就不打扰
+  useEffect(() => {
+    if (pendingEditorDishId == null || dishesQuery.isPending) return;
+    const dish = dishes.find((d) => d.id === pendingEditorDishId);
+    if (dish && editor == null) setEditor({ dish });
+    setPendingEditorDishId(null);
+  }, [pendingEditorDishId, dishes, dishesQuery.isPending, editor]);
+
+  // 恢复的详情菜已不存在（被删了）：回到它底下的那一页，不卡在空白详情
+  useEffect(() => {
+    if (
+      detailId != null &&
+      !dishesQuery.isPending &&
+      !dishesQuery.isError &&
+      !detailDish
+    ) {
+      setDetailId(null);
+    }
+  }, [detailId, detailDish, dishesQuery.isPending, dishesQuery.isError]);
 
   const mealOptions = useMemo(() => {
     const fromCategories = categories
@@ -387,7 +629,8 @@ export function App() {
   }, [notice]);
 
   // 详情/编辑打开时锁住背景滚动，Esc 关闭最上层
-  const overlayOpen = editor != null || detailDish != null;
+  const overlayOpen =
+    editor != null || detailDish != null || recordDish != null || pickerOpen;
   useEffect(() => {
     if (!overlayOpen) return;
     const prevOverflow = document.body.style.overflow;
@@ -422,8 +665,13 @@ export function App() {
     });
   }, [dishes, search, statusFilter, mealFilter, subFilters]);
 
-  // 切到分类页时回到顶部，先看到第一组餐次
+  // 切底栏页时回到顶部，先看到第一组内容；首次挂载（刷新恢复）不冲掉位置
+  const tabMountedRef = useRef(false);
   useEffect(() => {
+    if (!tabMountedRef.current) {
+      tabMountedRef.current = true;
+      return;
+    }
     window.scrollTo({ top: 0 });
   }, [tab]);
 
@@ -632,6 +880,7 @@ export function App() {
                       dish={dish}
                       last={i === visible.length - 1}
                       onOpen={() => setDetailId(dish.id)}
+                      onRecord={() => setRecordDish(dish)}
                     />
                   ))}
                 </div>
@@ -651,6 +900,11 @@ export function App() {
           <MineView
             dishes={dishes}
             categories={categories}
+            review={reviewQuery.data ?? null}
+            reviewLoading={reviewQuery.isPending}
+            onRecordPick={() => setPickerOpen(true)}
+            invalidate={invalidate}
+            showError={showError}
             loading={loading}
             loadFailed={!!loadError}
             onRetry={() => {
@@ -658,14 +912,25 @@ export function App() {
               void categoriesQuery.refetch();
             }}
             onOpenDish={(id) => setDetailId(id)}
-            onGoStatus={(st) => {
+            onPickCategory={(dimension, name) => {
+              setSearch("");
+              setStatusFilter("all");
+              if (dimension === "meal") {
+                setMealFilter(name);
+                setSubFilters({});
+              } else {
+                setMealFilter("all");
+                setSubFilters({ [dimension]: name });
+              }
+              goTab("home");
+            }}
+            onPickStatus={(status) => {
               setSearch("");
               setMealFilter("all");
               setSubFilters({});
-              setStatusFilter(st);
-              setTab("home");
+              setStatusFilter(status);
+              goTab("home");
             }}
-            onGoCategories={() => setTab("categories")}
             onAddDish={() => setEditor({ dish: null })}
             setNotice={setNotice}
             defaultTab={defaultTab}
@@ -679,6 +944,8 @@ export function App() {
               setDrawOnlyWant(v);
               saveSetting("cai-dan-draw-only-want", v ? "1" : "0");
             }}
+            subPage={mineSubPage}
+            onSubPageChange={setMineSubPage}
           />
         ) : (
           <CategoriesView
@@ -695,7 +962,7 @@ export function App() {
                 setMealFilter("all");
                 setSubFilters({ [dimension]: name });
               }
-              setTab("home");
+              goTab("home");
             }}
             invalidate={invalidate}
             showError={showError}
@@ -704,17 +971,17 @@ export function App() {
         )}
       </main>
 
-      {/* 毛玻璃悬浮小底栏 */}
+      {/* 毛玻璃小悬浮底栏：居中窄胶囊 */}
       <nav
         aria-label="主导航"
         className="fixed inset-x-0 bottom-0 z-30 flex justify-center pb-safe"
       >
-        <div className="mb-3 flex items-center gap-1 rounded-full border border-black/[0.04] bg-white/70 px-2 py-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.10)] backdrop-blur-xl">
+        <div className="mb-3 flex items-center gap-0.5 rounded-full border border-black/[0.04] bg-white/85 p-1 shadow-[0_8px_28px_rgba(0,0,0,0.10)] backdrop-blur-xl">
           <TabButton
             label="菜单"
             active={tab === "home" && detailId == null}
             onClick={() => {
-              setTab("home");
+              goTab("home");
               setDetailId(null);
             }}
             icon={<UtensilsCrossed size={20} strokeWidth={1.8} aria-hidden />}
@@ -723,7 +990,7 @@ export function App() {
             label="分类"
             active={tab === "categories"}
             onClick={() => {
-              setTab("categories");
+              goTab("categories");
               setDetailId(null);
             }}
             icon={<LayoutGrid size={20} strokeWidth={1.8} aria-hidden />}
@@ -732,7 +999,7 @@ export function App() {
             label="抽一顿"
             active={tab === "draw"}
             onClick={() => {
-              setTab("draw");
+              goTab("draw");
               setDetailId(null);
             }}
             icon={<Layers size={20} strokeWidth={1.8} aria-hidden />}
@@ -741,7 +1008,7 @@ export function App() {
             label="我的"
             active={tab === "mine"}
             onClick={() => {
-              setTab("mine");
+              goTab("mine");
               setDetailId(null);
             }}
             icon={<UserRound size={20} strokeWidth={1.8} aria-hidden />}
@@ -760,16 +1027,61 @@ export function App() {
         </button>
       )}
 
+      {/* 刷新恢复详情/编辑时数据还没回来：先盖住，不闪一下底下的页面 */}
+      {dishesQuery.isPending &&
+        ((detailId != null && !detailDish) || pendingEditorDishId != null) && (
+          <div
+            className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-white"
+            role="status"
+            aria-label="加载中"
+          >
+            <div
+              aria-hidden
+              className="h-8 w-8 animate-spin rounded-full border-[3px] border-black/10 border-t-black/50"
+            />
+            <p className="text-sm text-[#8E8E93]">加载中…</p>
+          </div>
+        )}
+
       {detailDish && (
         <DetailView
           dish={detailDish}
           onClose={() => setDetailId(null)}
           onEdit={() => setEditor({ dish: detailDish })}
+          onRecord={() => setRecordDish(detailDish)}
           invalidate={invalidate}
           showError={showError}
           setNotice={setNotice}
           onDeleted={() => setDetailId(null)}
         />
+      )}
+
+      {pickerOpen && (
+        <DishPickerSheet
+          dishes={dishes}
+          onClose={() => setPickerOpen(false)}
+          onPick={(dish) => {
+            setPickerOpen(false);
+            setRecordDish(dish);
+          }}
+          onAddDish={() => {
+            setPickerOpen(false);
+            setEditor({ dish: null });
+          }}
+        />
+      )}
+
+      {recordDish && (
+        <RecordSheet
+          dish={recordDish}
+          onClose={() => setRecordDish(null)}
+          onRecorded={onRecorded}
+          showError={showError}
+        />
+      )}
+
+      {levelUp && (
+        <LevelUpOverlay result={levelUp} onClose={() => setLevelUp(null)} />
       )}
 
       {editor && (
@@ -803,12 +1115,12 @@ function TabButton({
       aria-label={label}
       aria-current={active ? "page" : undefined}
       onClick={onClick}
-      className={`flex w-[3.4rem] flex-col items-center gap-0.5 rounded-full px-2 py-1.5 transition ${
+      className={`flex w-[62px] flex-col items-center gap-0.5 rounded-full px-2 py-1.5 transition ${
         active ? "bg-[#EDEDEF] text-[#1C1C1E]" : "text-[#8E8E93]"
       }`}
     >
       {icon}
-      <span className="text-[9.5px] leading-none">{label}</span>
+      <span className="text-[11px] leading-none">{label}</span>
     </button>
   );
 }
@@ -1148,21 +1460,24 @@ function DishRow({
   dish,
   last,
   onOpen,
+  onRecord,
 }: {
   dish: Dish;
   last: boolean;
   onOpen: () => void;
+  onRecord: () => void;
 }) {
   const chips = [
     ...(dish.type ? [dish.type] : []),
     ...(dish.main_ingredient ? [dish.main_ingredient] : []),
   ];
   return (
+    <div className="flex w-full items-center gap-2 pl-4 pr-2.5">
     <button
       type="button"
       onClick={onOpen}
       aria-label={`查看${dish.name}`}
-      className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left active:bg-black/[0.03]"
+      className="flex min-w-0 flex-1 items-center gap-3.5 py-3.5 text-left active:bg-black/[0.03]"
     >
       <CoverThumb dish={dish} size={56} />
       <span
@@ -1209,8 +1524,16 @@ function DishRow({
           )}
         </span>
       </span>
-      <ChevronRight size={17} className="shrink-0 text-[#C7C7CC]" aria-hidden />
     </button>
+    <button
+      type="button"
+      onClick={onRecord}
+      aria-label={`记录做过一次${dish.name}`}
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#1C1C1E] shadow-[0_2px_10px_rgba(0,0,0,0.06)] active:scale-95"
+    >
+      <Plus size={19} strokeWidth={2} aria-hidden />
+    </button>
+    </div>
   );
 }
 
@@ -1237,7 +1560,7 @@ function MineRow({
       onClick={onClick}
       className="flex w-full items-center gap-3 px-4 py-2 text-left active:bg-black/[0.03]"
     >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F5F5F7] text-[#1C1C1E]">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#1C1C1E]">
         {icon}
       </span>
       <span
@@ -1245,12 +1568,12 @@ function MineRow({
           last ? "" : "border-b border-black/[0.05]"
         }`}
       >
-        <span className="flex-1 truncate text-[15px] font-medium">{label}</span>
-        {hint && (
-          <span className="shrink-0 text-[13px] tabular-nums text-[#8E8E93]">
-            {hint}
-          </span>
-        )}
+        <span className="min-w-0 flex-1 truncate text-[15px] font-medium">
+          {label}
+        </span>
+        {hint ? (
+          <span className="shrink-0 text-[13px] tabular-nums text-[#AEAEB2]">{hint}</span>
+        ) : null}
         <ChevronRight size={16} aria-hidden className="shrink-0 text-[#C7C7CC]" />
       </span>
     </button>
@@ -1260,37 +1583,56 @@ function MineRow({
 function MineView({
   dishes,
   categories,
+  review,
+  reviewLoading,
+  onRecordPick,
+  invalidate,
+  showError,
   loading,
   loadFailed,
   onRetry,
   onOpenDish,
-  onGoStatus,
-  onGoCategories,
+  onPickCategory,
+  onPickStatus,
   onAddDish,
   setNotice,
   defaultTab,
   onDefaultTabChange,
   drawOnlyWant,
   onDrawOnlyWantChange,
+  subPage,
+  onSubPageChange,
 }: {
   dishes: Dish[];
   categories: Category[];
+  review: Review | null;
+  reviewLoading: boolean;
+  onRecordPick: () => void;
+  invalidate: () => void;
+  showError: (e: unknown) => void;
   loading: boolean;
   loadFailed: boolean;
   onRetry: () => void;
   onOpenDish: (id: number) => void;
-  onGoStatus: (status: Status | "all") => void;
-  onGoCategories: () => void;
+  onPickCategory: (dimension: VisibleDimension, name: string) => void;
+  onPickStatus: (status: Status | "all") => void;
   onAddDish: () => void;
   setNotice: (text: string) => void;
   defaultTab: Tab;
   onDefaultTabChange: (tab: Tab) => void;
   drawOnlyWant: boolean;
   onDrawOnlyWantChange: (value: boolean) => void;
+  // 设置 / 导出单独开页面，不在「我的」页展开；状态在 App 层，刷新能恢复到子页
+  subPage: MineSubPage;
+  onSubPageChange: (subPage: MineSubPage) => void;
 }) {
-  // 设置 / 导出单独开页面，不在「我的」页展开
-  const [subPage, setSubPage] = useState<"settings" | "export" | null>(null);
+  // 进出子页回到顶部；首次挂载（刷新恢复到子页）不冲掉位置
+  const subPageMountedRef = useRef(false);
   useEffect(() => {
+    if (!subPageMountedRef.current) {
+      subPageMountedRef.current = true;
+      return;
+    }
     window.scrollTo({ top: 0 });
   }, [subPage]);
   const countOf = (st: Status) => dishes.filter((d) => d.status === st).length;
@@ -1298,14 +1640,41 @@ function MineView({
   const videoCount = dishes.filter((d) => d.video_url).length;
   const imageCount = dishes.reduce((sum, d) => sum + d.image_urls.length, 0);
   const visibleCategories = categories.filter((c) => c.dimension !== "tag");
-  const recent = dishes.slice(0, 5);
+  // 列表右侧的真实数字：本周已排几顿、买菜清单几样待买
+  const weekStart = localDateStr(mondayOfDate(new Date()));
+  const weekQuery = useQuery({
+    queryKey: ["week-plan", weekStart],
+    queryFn: () => api.get_week_plan({ start_date: weekStart }),
+  });
+  const shoppingQuery = useQuery({
+    queryKey: ["shopping"],
+    queryFn: () => api.list_shopping({}),
+  });
+  const weekPlanned = weekQuery.data?.slots.length ?? 0;
+  const shoppingPending =
+    shoppingQuery.data?.items.filter((i) => !i.checked).length ?? 0;
+  // 收藏菜单第几天：从第一道菜记进来那天算
+  const menuDays = useMemo(() => {
+    if (dishes.length === 0) return 1;
+    const first = Math.min(
+      ...dishes.map((d) => new Date(d.created_at).getTime()),
+    );
+    const start = new Date(first);
+    const a = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    const now = new Date();
+    const b = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return Math.max(1, Math.round((b.getTime() - a.getTime()) / 86400000) + 1);
+  }, [dishes]);
+  const [nickname, setNickname] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem("cai-dan-nickname") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
 
-  const stats: { label: string; value: number; status: Status | "all" }[] = [
-    { label: "全部", value: dishes.length, status: "all" },
-    { label: "想做", value: countOf("want"), status: "want" },
-    { label: "做过", value: countOf("done"), status: "done" },
-    { label: "收藏", value: countOf("favorite"), status: "favorite" },
-  ];
 
   const exportMenu = () => {
     if (dishes.length === 0) {
@@ -1382,7 +1751,7 @@ function MineView({
       <button
         type="button"
         aria-label="返回我的"
-        onClick={() => setSubPage(null)}
+        onClick={() => onSubPageChange(null)}
         className="flex items-center gap-1 rounded-full bg-[#F5F5F7] py-2 pl-2.5 pr-4 text-sm font-medium"
       >
         <ArrowLeft size={17} aria-hidden /> 我的
@@ -1393,13 +1762,143 @@ function MineView({
     </header>
   );
 
-  if (subPage === "settings") {
+  if (subPage === "review") {
     return (
       <div className="fade-in">
-        {subPageHeader("设置")}
+        {subPageHeader("我的回顾")}
+        <ReviewView
+          dishes={dishes}
+          review={review}
+          loading={reviewLoading}
+          onRecordPick={onRecordPick}
+          onOpenDish={onOpenDish}
+          onAddDish={onAddDish}
+          invalidate={invalidate}
+          showError={showError}
+          setNotice={setNotice}
+        />
+      </div>
+    );
+  }
 
-        <section aria-label="通用设置" className="mt-6">
-          <div className="rounded-[28px] bg-[#F5F5F7] px-5 py-5">
+  if (subPage === "week") {
+    return (
+      <div className="fade-in">
+        {subPageHeader("一周菜单")}
+        <WeekPlanView
+          dishes={dishes}
+          onOpenDish={onOpenDish}
+          showError={showError}
+          setNotice={setNotice}
+        />
+      </div>
+    );
+  }
+
+  if (subPage === "shopping") {
+    return (
+      <div className="fade-in">
+        {subPageHeader("买菜清单")}
+        <ShoppingView showError={showError} setNotice={setNotice} />
+      </div>
+    );
+  }
+
+  if (subPage === "mastery") {
+    return (
+      <div className="fade-in">
+        {subPageHeader("菜品熟练度")}
+        <MasteryView dishes={dishes} onOpenDish={onOpenDish} />
+      </div>
+    );
+  }
+
+  if (subPage === "monthly") {
+    return (
+      <div className="fade-in">
+        {subPageHeader("月报与海报")}
+        <MonthlyView showError={showError} setNotice={setNotice} />
+      </div>
+    );
+  }
+
+  if (subPage === "fridge") {
+    return (
+      <div className="fade-in">
+        <FridgeView
+          dishes={dishes}
+          onBack={() => onSubPageChange(null)}
+          onOpenDish={onOpenDish}
+          showError={showError}
+          setNotice={setNotice}
+        />
+      </div>
+    );
+  }
+
+  if (subPage === "family") {
+    return (
+      <div className="fade-in">
+        {subPageHeader("家人共享")}
+        <FamilyView
+          dishes={dishes}
+          onOpenDish={onOpenDish}
+          showError={showError}
+          setNotice={setNotice}
+        />
+      </div>
+    );
+  }
+
+  if (subPage === "help") {
+    return (
+      <div className="fade-in">
+        {subPageHeader("帮助与反馈")}
+        <HelpView showError={showError} setNotice={setNotice} />
+      </div>
+    );
+  }
+
+  if (subPage === "kitchen") {
+    return (
+      <div className="fade-in">
+        {subPageHeader("厨房管理")}
+        <KitchenView
+          categories={categories}
+          dishes={dishes}
+          onPickCategory={(dimension, name) => {
+            onSubPageChange(null);
+            onPickCategory(dimension, name);
+          }}
+          invalidate={invalidate}
+          showError={showError}
+          setNotice={setNotice}
+        />
+      </div>
+    );
+  }
+
+  if (subPage === "settings") {
+    const groupLabel = "px-1 text-[13px] font-medium text-[#8E8E93]";
+    return (
+      <div className="fade-in pb-10">
+        <header className="pt-4">
+          <button
+            type="button"
+            aria-label="返回我的"
+            onClick={() => onSubPageChange(null)}
+            className="-ml-1.5 flex items-center gap-0.5 rounded-full py-1 pr-3"
+          >
+            <ChevronLeft size={24} strokeWidth={2.2} aria-hidden />
+            <span className="text-[24px] font-bold leading-tight tracking-tight">
+              设置
+            </span>
+          </button>
+        </header>
+
+        <section aria-label="偏好" className="mt-4">
+          <h2 className={groupLabel}>偏好</h2>
+          <div className="mt-2 rounded-[28px] bg-[#F5F5F7] px-5 py-3.5">
             <p className="text-[15px] font-medium">打开时默认停在</p>
             <div
               className="mt-3 flex rounded-full bg-white p-1"
@@ -1430,14 +1929,9 @@ function MineView({
                 </button>
               ))}
             </div>
-            <div className="mt-5 flex items-center gap-3 border-t border-black/[0.05] pt-5">
-              <span className="min-w-0 flex-1">
-                <span className="block text-[15px] font-medium">
-                  抽一顿默认只抽想做
-                </span>
-                <span className="mt-0.5 block text-[13px] text-[#AEAEB2]">
-                  打开抽一顿时自动带上「只抽想做」
-                </span>
+            <div className="mt-3.5 flex items-center gap-3 border-t border-black/[0.05] pt-3.5">
+              <span className="min-w-0 flex-1 text-[15px] font-medium">
+                抽一顿默认只抽想做
               </span>
               <button
                 type="button"
@@ -1460,22 +1954,18 @@ function MineView({
           </div>
         </section>
 
-        <section aria-label="数据统计" className="mt-5">
-          <h2 className="px-1 text-[13px] font-medium text-[#8E8E93]">
-            数据统计
-          </h2>
-          <div className="mt-2 rounded-[28px] bg-[#F5F5F7] px-5 py-3">
+        <section aria-label="数据统计" className="mt-4">
+          <h2 className={groupLabel}>数据统计</h2>
+          <div className="mt-2 rounded-[28px] bg-[#F5F5F7] px-5 py-1.5">
             <dl className="text-sm tabular-nums">
               {[
-                ["菜品总数", `${dishes.length} 道`],
+                ["菜品", `${dishes.length} 道`],
                 [
                   "想做 / 做过 / 收藏",
                   `${countOf("want")} / ${countOf("done")} / ${countOf("favorite")}`,
                 ],
                 ["一共做过", `${doneTimes} 次`],
-                ["分类", `${visibleCategories.length} 个`],
-                ["已存原视频", `${videoCount} 道`],
-                ["图片", `${imageCount} 张`],
+                ["原视频 · 图片", `${videoCount} 道 · ${imageCount} 张`],
               ].map(([k, v], i, arr) => (
                 <div
                   key={k}
@@ -1491,82 +1981,118 @@ function MineView({
           </div>
         </section>
 
-        <section aria-label="关于菜单" className="mt-5">
-          <h2 className="px-1 text-[13px] font-medium text-[#8E8E93]">
-            关于菜单
-          </h2>
-          <p className="mt-2 px-1 text-sm leading-relaxed text-[#8E8E93]">
-            记录在抖音、小红书看到的好吃的饭，按餐次、类型、主食材分类，想吃时抽一顿。菜品、图片和原视频都保存在这个应用里。
-          </p>
+        <section aria-label="导出菜单" className="mt-4">
+          <h2 className={groupLabel}>导出菜单</h2>
+          <div className="mt-2 rounded-[28px] bg-[#F5F5F7] px-5">
+            <button
+              type="button"
+              aria-label="导出菜单 JSON 文件"
+              onClick={exportMenu}
+              className="flex w-full items-center gap-3 border-b border-black/[0.05] py-3 text-left active:opacity-60"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-medium">JSON 文件</span>
+                <span className="mt-0.5 block text-[13px] text-[#AEAEB2]">
+                  含分类食材做法 · 备份
+                </span>
+              </span>
+              <ChevronRight size={16} aria-hidden className="shrink-0 text-[#C7C7CC]" />
+            </button>
+            <button
+              type="button"
+              aria-label="复制菜单文本清单"
+              onClick={() => void copyMenuList()}
+              className="flex w-full items-center gap-3 py-3 text-left active:opacity-60"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-medium">文本清单</span>
+                <span className="mt-0.5 block text-[13px] text-[#AEAEB2]">
+                  按状态分组 · 复制分享
+                </span>
+              </span>
+              <ChevronRight size={16} aria-hidden className="shrink-0 text-[#C7C7CC]" />
+            </button>
+          </div>
+        </section>
+
+        <section aria-label="关于" className="mt-4">
+          <h2 className={groupLabel}>关于</h2>
+          <div className="mt-2 rounded-[28px] bg-[#F5F5F7] px-5 py-3.5">
+            <p className="text-[15px] font-medium">菜单</p>
+            <p className="mt-0.5 text-[13px] text-[#AEAEB2]">
+              记录抖音小红书的好吃的饭
+            </p>
+          </div>
         </section>
       </div>
     );
   }
 
-  if (subPage === "export") {
-    return (
-      <div className="fade-in">
-        {subPageHeader("导出菜单")}
-        <p className="mt-0.5 text-[13px] tabular-nums text-[#8E8E93]">
-          {dishes.length > 0
-            ? `共 ${dishes.length} 道菜，选一种方式带走`
-            : "菜单还是空的，先添加一道菜再导出"}
-        </p>
-        <div className="mt-6 flex flex-col gap-3">
-          <button
-            type="button"
-            aria-label="导出菜单 JSON 文件"
-            onClick={exportMenu}
-            className="flex items-center gap-4 rounded-[28px] bg-[#1C1C1E] px-5 py-5 text-left text-white active:scale-[0.99]"
-          >
-            <Download size={22} strokeWidth={1.8} aria-hidden className="shrink-0" />
-            <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-semibold">JSON 文件</span>
-              <span className="mt-0.5 block text-[13px] text-white/60">
-                含分类、食材和做法，适合备份
-              </span>
-            </span>
-            <ChevronRight size={17} aria-hidden className="shrink-0 text-white/40" />
-          </button>
-          <button
-            type="button"
-            aria-label="复制菜单文本清单"
-            onClick={() => void copyMenuList()}
-            className="flex items-center gap-4 rounded-[28px] bg-[#F5F5F7] px-5 py-5 text-left active:scale-[0.99]"
-          >
-            <Copy size={22} strokeWidth={1.8} aria-hidden className="shrink-0" />
-            <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-semibold">文本清单</span>
-              <span className="mt-0.5 block text-[13px] text-[#8E8E93]">
-                按想做 / 做过 / 收藏复制到剪贴板
-              </span>
-            </span>
-            <ChevronRight size={17} aria-hidden className="shrink-0 text-[#C7C7CC]" />
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const stats: { key: Status | "all"; label: string; value: number }[] = [
+    { key: "all", label: "全部", value: dishes.length },
+    { key: "want", label: "想做", value: countOf("want") },
+    { key: "done", label: "做过", value: countOf("done") },
+    { key: "favorite", label: "收藏", value: countOf("favorite") },
+  ];
 
   return (
     <>
-      <header className="flex flex-col items-center pt-5 text-center">
-        <span
-          aria-hidden
-          className="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-full bg-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_10px_28px_rgba(0,0,0,0.07)] backdrop-blur-xl"
+      {/* 极光头像居中 + 昵称 + 第几天 */}
+      <header className="pt-8 text-center">
+        <button
+          type="button"
+          aria-label="修改昵称"
+          onClick={() => {
+            setNameDraft(nickname);
+            setEditingName(!editingName);
+          }}
+          className="relative mx-auto block active:scale-95"
         >
-          <ChefHat size={34} strokeWidth={1.3} className="text-[#1C1C1E]/75" />
-        </span>
-        <h1 className="mt-3 text-[28px] font-bold leading-tight tracking-tight">
-          我的菜单
-        </h1>
-        <p className="mt-1 text-sm tabular-nums text-[#8E8E93]">
-          {loading
-            ? "正在打开菜单…"
-            : dishes.length > 0
-              ? `收藏了 ${dishes.length} 道好吃的饭`
-              : "把抖音、小红书看到的好吃的记下来"}
+          <span
+            aria-hidden
+            className="draw-aurora flex h-[76px] w-[76px] items-center justify-center rounded-full text-[30px] font-bold text-[#1C1C1E] shadow-[0_10px_28px_rgba(0,0,0,0.10)] ring-4 ring-white/70"
+          >
+            {nickname.trim()[0] ?? "厨"}
+          </span>
+          <span
+            aria-hidden
+            className="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-[#1C1C1E] text-white ring-2 ring-white"
+          >
+            <Pencil size={11} strokeWidth={2.2} />
+          </span>
+        </button>
+        <p className="mt-3 truncate text-[21px] font-bold leading-tight">
+          {nickname.trim() || "很高兴遇见你"}
         </p>
+        <p className="mt-1 text-[13px] tabular-nums text-[#8E8E93]">
+          收藏菜单的第 {menuDays} 天
+        </p>
+        {editingName && (
+          <div className="fade-in mx-auto mt-4 flex max-w-sm items-center gap-2 rounded-full bg-[#F5F5F7] p-1.5 pl-4">
+            <input
+              aria-label="昵称"
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              placeholder="给自己起个名字"
+              className="h-10 min-w-0 flex-1 bg-transparent text-[15px] placeholder:text-[#AEAEB2]"
+              autoFocus
+            />
+            <button
+              type="button"
+              aria-label="保存昵称"
+              onClick={() => {
+                const v = nameDraft.trim();
+                setNickname(v);
+                saveSetting("cai-dan-nickname", v);
+                setEditingName(false);
+                setNotice(v ? "昵称已保存" : "昵称已清空");
+              }}
+              className="shrink-0 rounded-full bg-[#1C1C1E] px-5 py-2.5 text-sm font-semibold text-white active:scale-95"
+            >
+              保存
+            </button>
+          </div>
+        )}
       </header>
 
       {loadFailed && !loading ? (
@@ -1582,84 +2108,3268 @@ function MineView({
         </div>
       ) : (
         <>
-          {/* 统计卡：点任意一格去菜单页看对应状态 */}
+          {/* 统计卡：全部 / 想做 / 做过 / 收藏，点进菜单对应筛选 */}
           <section
             aria-label="菜单统计"
-            className="mt-5 grid grid-cols-4 overflow-hidden rounded-[24px] border border-black/[0.03] bg-white/80 shadow-[0_10px_32px_rgba(0,0,0,0.05)] backdrop-blur-xl"
+            className="mt-6 grid grid-cols-4 rounded-[24px] bg-[#F5F5F7] px-2 py-4"
           >
-            {stats.map((s, i) => (
+            {stats.map((stat) => (
               <button
-                key={s.label}
+                key={stat.key}
                 type="button"
-                aria-label={`查看${s.label}的菜，共 ${s.value} 道`}
-                onClick={() => onGoStatus(s.status)}
-                className={`flex flex-col items-center gap-1 py-4 active:bg-black/[0.03] ${
-                  i > 0 ? "border-l border-black/[0.03]" : ""
-                }`}
+                aria-label={`${stat.label} ${stat.value} 道，查看菜单`}
+                onClick={() => onPickStatus(stat.key)}
+                className="rounded-2xl py-1 text-center active:bg-black/[0.03]"
               >
-                <span className="text-[26px] font-bold leading-none tabular-nums">
-                  {loading ? "–" : s.value}
+                <span className="block text-[24px] font-bold leading-none tabular-nums">
+                  {stat.value}
                 </span>
-                <span className="text-xs text-[#8E8E93]">{s.label}</span>
+                <span className="mt-1.5 block text-[13px] text-[#8E8E93]">
+                  {stat.label}
+                </span>
               </button>
             ))}
           </section>
 
-          {/* 收藏 / 做过 / 最近添加 */}
-          <div className="mt-3">
+          {/* 灰分组列表：现在的入口都在 */}
+          <div className="mt-3 overflow-hidden rounded-[24px] bg-[#F5F5F7] py-1">
             <MineRow
-              icon={<Heart size={17} strokeWidth={1.8} aria-hidden />}
-              label="我的收藏"
-              hint={`${countOf("favorite")} 道`}
-              onClick={() => onGoStatus("favorite")}
+              icon={<Trophy size={19} strokeWidth={1.6} aria-hidden />}
+              label="我的回顾"
+              onClick={() => onSubPageChange("review")}
             />
             <MineRow
-              icon={<Check size={17} strokeWidth={1.8} aria-hidden />}
-              label="做过的菜"
-              hint={`${countOf("done")} 道`}
-              onClick={() => onGoStatus("done")}
+              icon={<CalendarRange size={19} strokeWidth={1.6} aria-hidden />}
+              label="一周菜单"
+              hint={`已排 ${weekPlanned} / 14`}
+              onClick={() => onSubPageChange("week")}
             />
             <MineRow
-              icon={<Clock size={17} strokeWidth={1.8} aria-hidden />}
-              label="最近添加"
-              hint={recent[0]?.name ?? "还没有"}
+              icon={<ShoppingBasket size={19} strokeWidth={1.6} aria-hidden />}
+              label="买菜清单"
+              hint={`${shoppingPending} 样待买`}
+              onClick={() => onSubPageChange("shopping")}
+            />
+            <MineRow
+              icon={<Refrigerator size={19} strokeWidth={1.6} aria-hidden />}
+              label="冰箱推荐"
               last
-              onClick={() => {
-                const latest = recent[0];
-                if (latest) onOpenDish(latest.id);
-                else onAddDish();
-              }}
+              onClick={() => onSubPageChange("fridge")}
             />
           </div>
 
-          {/* 添加 / 分类 / 导出 / 设置 */}
-          <div className="mt-4">
+          <div className="mt-3 overflow-hidden rounded-[24px] bg-[#F5F5F7] py-1">
             <MineRow
-              icon={<Plus size={17} strokeWidth={1.8} aria-hidden />}
-              label="添加菜品"
-              onClick={onAddDish}
+              icon={<Medal size={19} strokeWidth={1.6} aria-hidden />}
+              label="菜品熟练度"
+              onClick={() => onSubPageChange("mastery")}
             />
             <MineRow
-              icon={<LayoutGrid size={17} strokeWidth={1.8} aria-hidden />}
-              label="分类管理"
-              hint={`${visibleCategories.length} 个分类`}
-              onClick={onGoCategories}
+              icon={<BarChart3 size={19} strokeWidth={1.6} aria-hidden />}
+              label="月报与海报"
+              onClick={() => onSubPageChange("monthly")}
             />
             <MineRow
-              icon={<Download size={17} strokeWidth={1.8} aria-hidden />}
-              label="导出菜单"
-              onClick={() => setSubPage("export")}
+              icon={<Users size={19} strokeWidth={1.6} aria-hidden />}
+              label="家人共享"
+              onClick={() => onSubPageChange("family")}
             />
             <MineRow
-              icon={<Settings size={17} strokeWidth={1.8} aria-hidden />}
+              icon={<CookingPot size={19} strokeWidth={1.6} aria-hidden />}
+              label="厨房管理"
+              onClick={() => onSubPageChange("kitchen")}
+            />
+            <MineRow
+              icon={<MessageCircle size={19} strokeWidth={1.6} aria-hidden />}
+              label="帮助与反馈"
+              onClick={() => onSubPageChange("help")}
+            />
+            <MineRow
+              icon={<Settings size={19} strokeWidth={1.6} aria-hidden />}
               label="设置"
               last
-              onClick={() => setSubPage("settings")}
+              onClick={() => onSubPageChange("settings")}
             />
           </div>
         </>
       )}
     </>
+  );
+}
+
+/* ---------------- 冰箱推荐 ---------------- */
+
+// 调料不算「还差」：家里一般都有，不该挡住一道菜
+const PANTRY_STAPLES = [
+  "盐", "油", "食用油", "糖", "白糖", "冰糖", "酱油", "生抽", "老抽",
+  "醋", "料酒", "蚝油", "胡椒", "胡椒粉", "花椒", "八角", "桂皮",
+  "香叶", "淀粉", "水", "清水", "葱花", "姜", "蒜", "蒜末", "姜末",
+  "辣椒", "干辣椒", "豆瓣酱", "番茄酱", "芝麻", "香油", "味精", "鸡精",
+  "五香粉", "孜然", "孜然粉", "辣椒粉", "辣椒面", "白胡椒", "黑胡椒",
+];
+
+// 同一种食材的不同叫法
+const INGREDIENT_SYNONYMS: string[][] = [
+  ["番茄", "西红柿"],
+  ["鸡蛋", "蛋"],
+  ["土豆", "马铃薯"],
+  ["虾", "虾仁", "大虾"],
+  ["牛肉", "牛腩", "牛里脊", "肥牛"],
+  ["猪肉", "五花肉", "里脊", "排骨", "肉末", "肉沫"],
+  ["鸡肉", "鸡胸", "鸡腿", "鸡翅"],
+  ["青菜", "小青菜", "上海青"],
+  ["葱", "小葱", "香葱", "大葱"],
+  ["香菇", "蘑菇"],
+];
+
+function ingredientMatches(selected: string, needed: string): boolean {
+  if (selected === needed) return true;
+  if (needed.includes(selected) || selected.includes(needed)) return true;
+  return INGREDIENT_SYNONYMS.some(
+    (group) =>
+      group.some((g) => selected.includes(g) || g.includes(selected)) &&
+      group.some((g) => needed.includes(g) || g.includes(needed)),
+  );
+}
+
+// 把菜的食材文本拆成食材名（和服务端买菜清单同一套拆法）
+function parseDishIngredients(text: string): string[] {
+  const names: string[] = [];
+  for (const line of text.split("\n")) {
+    const body = line.includes("：")
+      ? line.slice(line.indexOf("：") + 1)
+      : line.includes(":")
+        ? line.slice(line.indexOf(":") + 1)
+        : line;
+    for (const part of body.split(/[、，,；;]/)) {
+      const name = part
+        .replace(/[（(].*?[）)]/g, "")
+        .replace(/[（(].*$/, "")
+        .replace(
+          /\d+(\.\d+)?\s*(克|g|千卡|大卡|勺|个|根|颗|片|把|ml|毫升|斤|两|只|块|条|包|盒|瓶)?/gi,
+          "",
+        )
+        .replace(/少许|适量|若干|半勺|一勺/g, "")
+        .replace(/[\s\-—–·]+$/g, "")
+        .trim();
+      if (!name || /热量|大卡|千卡|原文|用量/.test(name)) continue;
+      if (name.length > 12) continue;
+      names.push(name);
+    }
+  }
+  return [...new Set(names)];
+}
+
+function FridgeView({
+  dishes,
+  onBack,
+  onOpenDish,
+  showError,
+  setNotice,
+}: {
+  dishes: Dish[];
+  onBack: () => void;
+  onOpenDish: (id: number) => void;
+  showError: (e: unknown) => void;
+  setNotice: (s: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const ingredientsQuery = useQuery({
+    queryKey: ["kitchen-ingredients"],
+    queryFn: () => api.list_kitchen_ingredients({}),
+  });
+  const options = ingredientsQuery.data?.ingredients ?? [];
+  const [selected, setSelected] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem("cai-dan-fridge");
+      const v: unknown = raw ? JSON.parse(raw) : [];
+      return Array.isArray(v)
+        ? v.filter((x): x is string => typeof x === "string")
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const [custom, setCustom] = useState("");
+
+  const saveSelected = (next: string[]) => {
+    setSelected(next);
+    try {
+      window.localStorage.setItem("cai-dan-fridge", JSON.stringify(next));
+    } catch {
+      // 存不了就只在本次打开内生效
+    }
+  };
+  const toggle = (name: string) =>
+    saveSelected(
+      selected.includes(name)
+        ? selected.filter((n) => n !== name)
+        : [...selected, name],
+    );
+
+  const addIngredient = useMutation({
+    mutationFn: (name: string) => api.add_kitchen_ingredient({ name }),
+    onSuccess: (_data, name) => {
+      void queryClient.invalidateQueries({ queryKey: ["kitchen-ingredients"] });
+      if (!selected.includes(name)) saveSelected([...selected, name]);
+      setCustom("");
+    },
+    onError: showError,
+  });
+
+  // 匹配：菜的食材（去掉调料）里，选中的占了几样、还差几样；齐全排最前
+  const results = useMemo(() => {
+    if (selected.length === 0) return [];
+    const scored = dishes
+      .map((dish) => {
+        const needed = parseDishIngredients(dish.ingredients).filter(
+          (n) => !PANTRY_STAPLES.some((p) => n === p || n.endsWith(p)),
+        );
+        // 没写食材的菜，用主食材兜底匹配
+        const effective =
+          needed.length > 0
+            ? needed
+            : dish.main_ingredient && dish.main_ingredient !== "其他"
+              ? [dish.main_ingredient]
+              : [];
+        const missing = effective.filter(
+          (n) => !selected.some((sel) => ingredientMatches(sel, n)),
+        );
+        const matched = effective.length - missing.length;
+        return { dish, missing, matched, total: effective.length };
+      })
+      .filter((r) => r.matched > 0);
+    scored.sort(
+      (a, b) =>
+        a.missing.length - b.missing.length || b.matched - a.matched,
+    );
+    return scored.slice(0, 12);
+  }, [dishes, selected]);
+
+  const first = results[0];
+  const firstComplete = first != null && first.missing.length === 0;
+  const rest = firstComplete ? results.slice(1) : results;
+
+  return (
+    <>
+      <header className="pt-4">
+        <button
+          type="button"
+          aria-label="返回我的"
+          onClick={onBack}
+          className="-ml-1.5 flex items-center gap-0.5 rounded-full py-1 pr-3"
+        >
+          <ChevronLeft size={24} strokeWidth={2.2} aria-hidden />
+          <span className="text-[15px] font-medium">我的</span>
+        </button>
+        <h1 className="mt-2 text-[34px] font-bold leading-[1.15] tracking-tight">
+          冰箱里
+          <br />
+          有什么，就做什么
+        </h1>
+      </header>
+
+      <section
+        aria-label="点选食材"
+        className="mt-5 rounded-[28px] bg-white/85 px-5 py-4 shadow-[0_10px_32px_rgba(0,0,0,0.05)] backdrop-blur-xl"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-[13px] font-medium text-[#8E8E93]">点选食材</h2>
+          {selected.length > 0 && (
+            <button
+              type="button"
+              aria-label="清空已选食材"
+              onClick={() => saveSelected([])}
+              className="rounded-full bg-[#F5F5F7] px-3 py-1 text-[13px] font-medium text-[#636366] active:scale-95"
+            >
+              清空 · 已选 {selected.length}
+            </button>
+          )}
+        </div>
+        {ingredientsQuery.isPending ? (
+          <p className="py-8 text-center text-sm text-[#8E8E93]">正在打开冰箱…</p>
+        ) : (
+          <div className="mt-3 grid grid-cols-4 gap-y-4">
+            {options.map((opt) => {
+              const active = selected.includes(opt.name);
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-label={`${active ? "取消" : "选中"}食材${opt.name}`}
+                  aria-pressed={active}
+                  onClick={() => toggle(opt.name)}
+                  className="flex flex-col items-center gap-1.5 active:scale-95"
+                >
+                  <span
+                    aria-hidden
+                    className={`flex h-[52px] w-[52px] items-center justify-center rounded-full text-[19px] font-bold transition ${
+                      active
+                        ? "bg-[#1C1C1E] text-white shadow-[0_6px_16px_rgba(0,0,0,0.20)]"
+                        : "bg-[#F5F5F7] text-[#8E8E93]"
+                    }`}
+                  >
+                    {opt.name[0]}
+                  </span>
+                  <span
+                    className={`text-[13px] ${
+                      active ? "font-semibold text-[#1C1C1E]" : "text-[#AEAEB2]"
+                    }`}
+                  >
+                    {opt.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <div className="mt-4 flex items-center gap-2 rounded-full bg-[#F5F5F7] p-1.5 pl-4">
+          <input
+            {...FIELDS.add_kitchen_ingredient.name}
+            aria-label="输入其他食材"
+            value={custom}
+            onChange={(e) => setCustom(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && custom.trim()) {
+                addIngredient.mutate(custom.trim());
+              }
+            }}
+            placeholder="冰箱里还有别的？输入添加"
+            className="h-10 min-w-0 flex-1 bg-transparent text-[15px] placeholder:text-[#AEAEB2]"
+          />
+          <button
+            type="button"
+            aria-label="添加食材"
+            disabled={!custom.trim() || addIngredient.isPending}
+            onClick={() => addIngredient.mutate(custom.trim())}
+            className="flex shrink-0 items-center gap-1 rounded-full bg-[#1C1C1E] px-4 py-2.5 text-sm font-semibold text-white active:scale-95 disabled:opacity-40"
+          >
+            <Plus size={15} strokeWidth={2.4} aria-hidden /> 添加
+          </button>
+        </div>
+      </section>
+
+      <section aria-label="今晚能做" className="mt-6">
+        <h2 className="text-[19px] font-bold">今晚能做</h2>
+        {selected.length === 0 ? (
+          <p className="mt-3 rounded-[24px] bg-[#F5F5F7] px-5 py-6 text-center text-sm text-[#8E8E93]">
+            点选冰箱里有的食材，这里会出现能做的菜
+          </p>
+        ) : results.length === 0 ? (
+          <p className="mt-3 rounded-[24px] bg-[#F5F5F7] px-5 py-6 text-center text-sm text-[#8E8E93]">
+            菜单里还没有用到这些食材的菜，换几样试试
+          </p>
+        ) : (
+          <>
+            {firstComplete && first && (
+              <div className="mt-3 rounded-[28px] bg-[#1C1C1E] px-5 py-5 text-white shadow-[0_14px_36px_rgba(0,0,0,0.22)]">
+                <p className="text-[22px] font-bold leading-tight">
+                  {first.dish.name}
+                </p>
+                <p className="mt-1.5 text-sm text-white/60">
+                  食材齐全 · {STATUS_LABEL[first.dish.status]}
+                  {first.dish.type ? ` · ${first.dish.type}` : ""}
+                </p>
+                <button
+                  type="button"
+                  aria-label={`就做它：${first.dish.name}`}
+                  onClick={() => onOpenDish(first.dish.id)}
+                  className="mt-4 rounded-full bg-white px-6 py-2.5 text-[15px] font-bold text-[#1C1C1E] active:scale-95"
+                >
+                  就做它
+                </button>
+              </div>
+            )}
+            <div className="mt-3 space-y-2.5">
+              {rest.map(({ dish, missing }) => (
+                <button
+                  key={dish.id}
+                  type="button"
+                  aria-label={`查看${dish.name}${
+                    missing.length === 0
+                      ? "，食材齐全"
+                      : `，还差${missing.join("、")}`
+                  }`}
+                  onClick={() => onOpenDish(dish.id)}
+                  className="flex w-full items-center gap-3 rounded-[24px] bg-[#F5F5F7] px-5 py-4 text-left active:scale-[0.99]"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[16px] font-semibold">
+                      {dish.name}
+                    </span>
+                    <span
+                      className={`mt-0.5 block truncate text-[13px] ${
+                        missing.length === 0
+                          ? "font-medium text-[#2E7D5B]"
+                          : "text-[#8E8E93]"
+                      }`}
+                    >
+                      {missing.length === 0
+                        ? "食材齐全"
+                        : `还差${missing.join("、")}`}
+                    </span>
+                  </span>
+                  <ChevronRight
+                    size={16}
+                    aria-hidden
+                    className="shrink-0 text-[#C7C7CC]"
+                  />
+                </button>
+              ))}
+            </div>
+            <p className="mt-3 px-1 text-xs text-[#AEAEB2]">
+              按菜单里每道菜写的食材匹配，盐、油、酱油这类调料不算「还差」。
+            </p>
+          </>
+        )}
+      </section>
+    </>
+  );
+}
+
+/* ---------------- 家人共享 ---------------- */
+
+function FamilyView({
+  dishes,
+  onOpenDish,
+  showError,
+  setNotice,
+}: {
+  dishes: Dish[];
+  onOpenDish: (id: number) => void;
+  showError: (e: unknown) => void;
+  setNotice: (s: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const viewer = useSpaceViewer();
+  const familyQuery = useQuery({
+    queryKey: ["family"],
+    queryFn: () => api.get_family({}),
+  });
+  const weekStart = localDateStr(mondayOfDate(new Date()));
+  const weekQuery = useQuery({
+    queryKey: ["week-plan", weekStart],
+    queryFn: () => api.get_week_plan({ start_date: weekStart }),
+  });
+  const data: FamilyState | undefined = familyQuery.data;
+  const isOwner = data?.is_owner ?? viewer?.you.owner ?? true;
+  const [joinedName, setJoinedName] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem("cai-dan-family-name") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const myName =
+    data?.my_member_name ??
+    (data?.members.some((m) => m.name === joinedName) ? joinedName : "");
+  const isMember = isOwner || myName !== "";
+  const [joinName, setJoinName] = useState("");
+  const [joinCode, setJoinCode] = useState("");
+  const [joinError, setJoinError] = useState("");
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const qrRef = useRef<HTMLDivElement>(null);
+
+  const invalidateFamily = () =>
+    void queryClient.invalidateQueries({ queryKey: ["family"] });
+
+  const generate = useMutation({
+    mutationFn: () => api.generate_invite({}),
+    onSuccess: () => {
+      invalidateFamily();
+      setNotice("邀请码已生成，家人扫码就能加入");
+    },
+    onError: showError,
+  });
+  const revoke = useMutation({
+    mutationFn: () => api.revoke_invite({}),
+    onSuccess: () => {
+      invalidateFamily();
+      setConfirmRevoke(false);
+      setNotice("邀请码已撤销，旧码不能再加入");
+    },
+    onError: showError,
+  });
+  const join = useMutation({
+    mutationFn: () =>
+      api.join_family({ code: joinCode.trim(), name: joinName.trim() }),
+    onSuccess: (res) => {
+      setJoinedName(res.member_name);
+      saveSetting("cai-dan-family-name", res.member_name);
+      setJoinError("");
+      invalidateFamily();
+      setNotice(`欢迎加入，${res.member_name}`);
+    },
+    onError: (e) =>
+      setJoinError(e instanceof Error ? e.message : "加入失败，请重试"),
+  });
+  const removeMember = useMutation({
+    mutationFn: (id: number) => api.remove_family_member({ id }),
+    onSuccess: () => {
+      invalidateFamily();
+      setNotice("已移出共享");
+    },
+    onError: showError,
+  });
+  const toggleOrder = useMutation({
+    mutationFn: (dishId: number) =>
+      api.toggle_order({ dish_id: dishId, member_name: myName || undefined }),
+    onSuccess: invalidateFamily,
+    onError: showError,
+  });
+  const clearOrders = useMutation({
+    mutationFn: () => api.clear_orders({}),
+    onSuccess: () => {
+      invalidateFamily();
+      setNotice("点菜标记已清空");
+    },
+    onError: showError,
+  });
+
+  const inviteCode = data?.invite_code ?? null;
+  const inviteText = inviteCode
+    ? `【菜单 · 家人共享】邀请码 ${inviteCode}\n打开主人分享给你的「菜单」，到「我的 → 家人共享」输入邀请码加入，就能看菜单、点菜、看一周菜单。`
+    : "";
+
+  const copyInvite = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteText);
+      setNotice("邀请已复制，发给家人吧");
+    } catch {
+      setNotice("复制失败，长按邀请码手动复制");
+    }
+  };
+
+  const saveQrImage = () => {
+    const svg = qrRef.current?.querySelector("svg");
+    if (!svg) return;
+    const xml = new XMLSerializer().serializeToString(svg);
+    const img = new Image();
+    img.onload = () => {
+      const size = 720;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size + 120;
+      const ctx2d = canvas.getContext("2d");
+      if (!ctx2d) return;
+      ctx2d.fillStyle = "#ffffff";
+      ctx2d.fillRect(0, 0, canvas.width, canvas.height);
+      ctx2d.drawImage(img, 60, 40, size - 120, size - 120);
+      ctx2d.fillStyle = "#1C1C1E";
+      ctx2d.font = "bold 44px sans-serif";
+      ctx2d.textAlign = "center";
+      ctx2d.fillText(`邀请码 ${inviteCode ?? ""}`, size / 2, size + 60);
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "菜单家人邀请码.png";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        setNotice("二维码图片已保存");
+      }, "image/png");
+    };
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`;
+  };
+
+  if (familyQuery.isPending) {
+    return <p className="py-16 text-center text-sm text-[#8E8E93]">正在打开…</p>;
+  }
+
+  const orders = data?.orders ?? [];
+  const ordersByDish = new Map<number, string[]>();
+  for (const o of orders) {
+    const list = ordersByDish.get(o.dish_id) ?? [];
+    list.push(o.member_name);
+    ordersByDish.set(o.dish_id, list);
+  }
+  const weekSlots = weekQuery.data?.slots ?? [];
+  const dishNameById = new Map(dishes.map((d) => [d.id, d.name]));
+
+  return (
+    <div className="pb-4">
+      <p className="-mt-1 text-sm text-[#8E8E93]">一家人共用一份菜单</p>
+
+      {/* 成员 */}
+      <section
+        aria-label="家人成员"
+        className="mt-4 rounded-[28px] bg-[#F5F5F7] px-5 py-2"
+      >
+        <div className="flex items-center gap-3 border-b border-black/[0.05] py-3">
+          <span
+            aria-hidden
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#1C1C1E] text-[16px] font-bold text-white"
+          >
+            我
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[16px] font-semibold">
+              {isOwner ? "我" : (viewer?.you.name ?? "主人")}
+            </span>
+            <span className="block text-[13px] text-[#8E8E93]">主人 · 可编辑</span>
+          </span>
+        </div>
+        {(data?.members ?? []).map((m, i, arr) => (
+          <div
+            key={m.id}
+            className={`flex items-center gap-3 py-3 ${
+              i < arr.length - 1 ? "border-b border-black/[0.05]" : ""
+            }`}
+          >
+            <span
+              aria-hidden
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-[16px] font-bold"
+            >
+              {m.name[0]}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[16px] font-semibold">
+                {m.name}
+                {m.name === myName && !isOwner ? "（我）" : ""}
+              </span>
+              <span className="block text-[13px] text-[#8E8E93]">
+                家人 · 可看菜单、点菜
+              </span>
+            </span>
+            {isOwner && (
+              <button
+                type="button"
+                aria-label={`把${m.name}移出共享`}
+                disabled={removeMember.isPending}
+                onClick={() => removeMember.mutate(m.id)}
+                className="flex shrink-0 items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[13px] font-medium text-[#636366] active:scale-95 disabled:opacity-40"
+              >
+                <X size={13} aria-hidden /> 移出
+              </button>
+            )}
+          </div>
+        ))}
+        {(data?.members.length ?? 0) === 0 && (
+          <p className="py-3 text-sm text-[#8E8E93]">
+            还没有家人加入{isOwner ? "，生成邀请二维码发给他们" : ""}
+          </p>
+        )}
+      </section>
+
+      {/* 主人：邀请二维码 */}
+      {isOwner && (
+        <section
+          aria-label="邀请家人"
+          className="mt-3 rounded-[28px] bg-white/85 px-5 py-5 text-center shadow-[0_10px_32px_rgba(0,0,0,0.05)] backdrop-blur-xl"
+        >
+          {inviteCode ? (
+            <>
+              <div
+                ref={qrRef}
+                className="mx-auto w-fit rounded-[20px] bg-white p-4 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.05)]"
+              >
+                <QRCode value={inviteText} size={176} aria-label="家人邀请二维码" />
+              </div>
+              <p className="mt-3 text-[13px] text-[#8E8E93]">
+                家人扫码拿到邀请码，在「我的 → 家人共享」输入即可加入
+              </p>
+              <p className="mt-1 text-[22px] font-bold tracking-[0.18em] tabular-nums">
+                {inviteCode}
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  aria-label="保存二维码图片"
+                  onClick={saveQrImage}
+                  className="flex items-center gap-1.5 rounded-full bg-[#1C1C1E] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_6px_16px_rgba(0,0,0,0.18)] active:scale-95"
+                >
+                  <Download size={15} aria-hidden /> 保存二维码
+                </button>
+                <button
+                  type="button"
+                  aria-label="复制邀请"
+                  onClick={() => void copyInvite()}
+                  className="flex items-center gap-1.5 rounded-full bg-[#F5F5F7] px-5 py-2.5 text-sm font-semibold active:scale-95"
+                >
+                  <Copy size={15} aria-hidden /> 复制邀请
+                </button>
+                <button
+                  type="button"
+                  aria-label="换一个邀请码"
+                  disabled={generate.isPending}
+                  onClick={() => generate.mutate()}
+                  className="flex items-center gap-1.5 rounded-full bg-[#F5F5F7] px-5 py-2.5 text-sm font-semibold active:scale-95 disabled:opacity-40"
+                >
+                  <RefreshCw size={15} aria-hidden /> 换一个码
+                </button>
+                {confirmRevoke ? (
+                  <button
+                    type="button"
+                    aria-label="确认撤销邀请码"
+                    disabled={revoke.isPending}
+                    onClick={() => revoke.mutate()}
+                    className="rounded-full bg-[#1C1C1E] px-5 py-2.5 text-sm font-semibold text-white active:scale-95 disabled:opacity-40"
+                  >
+                    确认撤销
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    aria-label="撤销邀请码"
+                    onClick={() => setConfirmRevoke(true)}
+                    className="rounded-full bg-[#F5F5F7] px-5 py-2.5 text-sm font-semibold text-[#636366] active:scale-95"
+                  >
+                    撤销
+                  </button>
+                )}
+              </div>
+              <p className="mt-3 text-xs leading-relaxed text-[#AEAEB2]">
+                先把「菜单」分享给家人，他们打开后输入邀请码加入；换码或撤销后，旧码立刻失效。
+              </p>
+            </>
+          ) : (
+            <>
+              <span
+                aria-hidden
+                className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#F5F5F7]"
+              >
+                <QrCode size={26} strokeWidth={1.6} />
+              </span>
+              <p className="mt-3 text-[16px] font-semibold">邀请家人一起看菜单</p>
+              <p className="mt-1 text-sm text-[#8E8E93]">
+                生成二维码，家人扫码拿到邀请码就能加入
+              </p>
+              <button
+                type="button"
+                aria-label="生成邀请二维码"
+                disabled={generate.isPending}
+                onClick={() => generate.mutate()}
+                className="mt-4 flex items-center gap-1.5 rounded-full bg-[#1C1C1E] px-6 py-3 text-[15px] font-semibold text-white shadow-[0_8px_20px_rgba(0,0,0,0.20)] active:scale-95 disabled:opacity-40"
+              >
+                <UserPlus size={17} aria-hidden /> 生成邀请二维码
+              </button>
+            </>
+          )}
+        </section>
+      )}
+
+      {/* 家人未加入：凭码加入 */}
+      {!isOwner && !isMember && (
+        <section
+          aria-label="加入家人共享"
+          className="mt-3 rounded-[28px] bg-white/85 px-5 py-5 shadow-[0_10px_32px_rgba(0,0,0,0.05)] backdrop-blur-xl"
+        >
+          <h2 className="text-[18px] font-bold">加入家人共享</h2>
+          <p className="mt-1 text-sm text-[#8E8E93]">
+            扫主人给的二维码拿到邀请码，填在这里加入
+          </p>
+          <input
+            {...FIELDS.join_family.name}
+            aria-label="你的名字"
+            value={joinName}
+            onChange={(e) => setJoinName(e.target.value)}
+            placeholder="你的名字，比如：妈妈"
+            className="mt-4 h-12 w-full rounded-full bg-[#F5F5F7] px-4 text-[15px] placeholder:text-[#AEAEB2]"
+          />
+          <input
+            {...FIELDS.join_family.code}
+            aria-label="邀请码"
+            value={joinCode}
+            onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+            placeholder="邀请码，比如 ABCD-1234"
+            className="mt-2.5 h-12 w-full rounded-full bg-[#F5F5F7] px-4 text-[15px] tracking-wider placeholder:text-[#AEAEB2]"
+          />
+          {joinError && (
+            <p role="alert" className="mt-2 px-1 text-sm text-[#C0392B]">
+              {joinError}
+            </p>
+          )}
+          <button
+            type="button"
+            aria-label="加入家人共享"
+            disabled={join.isPending}
+            onClick={() => {
+              if (!joinName.trim()) {
+                setJoinError("填一下你的名字，点菜时主人能认出来");
+                return;
+              }
+              if (!joinCode.trim()) {
+                setJoinError("填一下邀请码");
+                return;
+              }
+              join.mutate();
+            }}
+            className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-full bg-[#1C1C1E] py-3.5 text-[15px] font-semibold text-white shadow-[0_8px_20px_rgba(0,0,0,0.20)] active:scale-[0.98] disabled:opacity-40"
+          >
+            <UserPlus size={17} aria-hidden /> 加入家人共享
+          </button>
+        </section>
+      )}
+
+      {/* 主人看点菜标记 */}
+      {isOwner && (
+        <section aria-label="家人点菜" className="mt-6">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[19px] font-bold">家人点菜</h2>
+            {orders.length > 0 && (
+              <button
+                type="button"
+                aria-label="清空点菜标记"
+                disabled={clearOrders.isPending}
+                onClick={() => clearOrders.mutate()}
+                className="rounded-full bg-[#F5F5F7] px-3.5 py-1.5 text-[13px] font-medium text-[#636366] active:scale-95 disabled:opacity-40"
+              >
+                清空标记
+              </button>
+            )}
+          </div>
+          {orders.length === 0 ? (
+            <p className="mt-3 rounded-[24px] bg-[#F5F5F7] px-5 py-6 text-center text-sm text-[#8E8E93]">
+              还没人点菜，家人点了这里会显示谁想吃什么
+            </p>
+          ) : (
+            <div className="mt-3 overflow-hidden rounded-[24px] bg-[#F5F5F7]">
+              {[...ordersByDish.entries()].map(([dishId, names], i, arr) => (
+                <button
+                  key={dishId}
+                  type="button"
+                  aria-label={`查看${dishNameById.get(dishId) ?? "这道菜"}`}
+                  onClick={() => onOpenDish(dishId)}
+                  className={`flex w-full items-center gap-3 px-5 py-4 text-left active:bg-black/[0.03] ${
+                    i < arr.length - 1 ? "border-b border-black/[0.05]" : ""
+                  }`}
+                >
+                  <Heart
+                    size={17}
+                    aria-hidden
+                    className="shrink-0 fill-[#E4572E] text-[#E4572E]"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[16px] font-semibold">
+                      {dishNameById.get(dishId) ?? "已删除的菜"}
+                    </span>
+                    <span className="block truncate text-[13px] text-[#8E8E93]">
+                      {names.join("、")} 想吃
+                    </span>
+                  </span>
+                  <ChevronRight
+                    size={16}
+                    aria-hidden
+                    className="shrink-0 text-[#C7C7CC]"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 家人点菜 + 一周菜单 */}
+      {!isOwner && isMember && (
+        <>
+          <section aria-label="点菜" className="mt-6">
+            <h2 className="text-[19px] font-bold">点菜</h2>
+            <p className="mt-1 text-sm text-[#8E8E93]">
+              想吃什么标一下，主人能看到
+            </p>
+            <div className="mt-3 overflow-hidden rounded-[24px] bg-[#F5F5F7]">
+              {dishes.map((dish, i) => {
+                const names = ordersByDish.get(dish.id) ?? [];
+                const mine = names.includes(myName);
+                return (
+                  <div
+                    key={dish.id}
+                    className={`flex items-center gap-3 px-4 py-3 ${
+                      i < dishes.length - 1
+                        ? "border-b border-black/[0.05]"
+                        : ""
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      aria-label={`查看${dish.name}`}
+                      onClick={() => onOpenDish(dish.id)}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    >
+                      <CoverThumb dish={dish} size={44} />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[15px] font-semibold">
+                          {dish.name}
+                        </span>
+                        <span className="block truncate text-[13px] text-[#8E8E93]">
+                          {names.length > 0
+                            ? `${names.join("、")} 想吃`
+                            : [dish.type, dish.main_ingredient]
+                                .filter(Boolean)
+                                .join(" · ") || STATUS_LABEL[dish.status]}
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={mine ? `取消点${dish.name}` : `点菜：${dish.name}`}
+                      aria-pressed={mine}
+                      disabled={toggleOrder.isPending}
+                      onClick={() => toggleOrder.mutate(dish.id)}
+                      className={`flex shrink-0 items-center gap-1 rounded-full px-4 py-2 text-sm font-semibold active:scale-95 disabled:opacity-40 ${
+                        mine
+                          ? "bg-white text-[#1C1C1E] shadow-[inset_0_0_0_1.5px_#1C1C1E]"
+                          : "bg-[#1C1C1E] text-white"
+                      }`}
+                    >
+                      {mine ? (
+                        <>
+                          <Check size={14} strokeWidth={2.6} aria-hidden /> 已点
+                        </>
+                      ) : (
+                        "点菜"
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section aria-label="一周菜单" className="mt-6">
+            <h2 className="text-[19px] font-bold">这周吃什么</h2>
+            {weekSlots.length === 0 ? (
+              <p className="mt-3 rounded-[24px] bg-[#F5F5F7] px-5 py-6 text-center text-sm text-[#8E8E93]">
+                主人还没排这周的菜单
+              </p>
+            ) : (
+              <div className="mt-3 overflow-hidden rounded-[24px] bg-[#F5F5F7]">
+                {weekSlots.map((slot, i) => (
+                  <div
+                    key={`${slot.plan_date}-${slot.meal}`}
+                    className={`flex items-center gap-3 px-5 py-3.5 ${
+                      i < weekSlots.length - 1
+                        ? "border-b border-black/[0.05]"
+                        : ""
+                    }`}
+                  >
+                    <span className="w-[86px] shrink-0 text-[13px] tabular-nums text-[#8E8E93]">
+                      {slot.plan_date.slice(5).replace("-", "/")} {slot.meal}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">
+                      {dishNameById.get(slot.dish_id) ?? "已删除的菜"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {/* 家人能做什么 */}
+      <section aria-label="家人能做什么" className="mt-6">
+        <h2 className="text-[19px] font-bold">家人能做什么</h2>
+        <div className="mt-3 overflow-hidden rounded-[24px] bg-[#F5F5F7] py-1">
+          {[
+            {
+              icon: <UtensilsCrossed size={17} strokeWidth={1.8} aria-hidden />,
+              label: "看菜单",
+              hint: `${dishes.length} 道菜一起看`,
+            },
+            {
+              icon: <Heart size={17} strokeWidth={1.8} aria-hidden />,
+              label: "点菜",
+              hint: "想吃什么标一下",
+            },
+            {
+              icon: <CalendarRange size={17} strokeWidth={1.8} aria-hidden />,
+              label: "看一周菜单",
+              hint: "这周吃什么一目了然",
+            },
+          ].map((row, i, arr) => (
+            <div
+              key={row.label}
+              className="flex items-center gap-3 px-4 py-2.5"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white">
+                {row.icon}
+              </span>
+              <span
+                className={`flex min-w-0 flex-1 items-center gap-2 pb-2.5 -mb-2.5 ${
+                  i < arr.length - 1 ? "border-b border-black/[0.05]" : ""
+                }`}
+              >
+                <span className="flex-1 text-[16px] font-medium">{row.label}</span>
+                <span className="shrink-0 text-[13px] tabular-nums text-[#AEAEB2]">
+                  {row.hint}
+                </span>
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/* ---------------- 帮助与反馈 ---------------- */
+
+const HELP_FAQS: { q: string; a: string }[] = [
+  {
+    q: "怎么把抖音、小红书的菜记进来？",
+    a: "在抖音或小红书点分享、复制链接，回到菜单点右上角 + 号，粘贴进来就会自动识别菜名、餐次、类型和主食材，确认后保存。也可以手动添加，填菜名和分类就行。",
+  },
+  {
+    q: "家人怎么加入共享？",
+    a: "主人先把「菜单」分享给家人，再到「我的 → 家人共享」生成邀请二维码。家人打开菜单后，在「我的 → 家人共享」输入扫码拿到的邀请码和自己的名字，就能看菜单、点菜、看一周菜单。邀请码可以随时换一个或撤销，旧码立刻失效。",
+  },
+  {
+    q: "冰箱推荐是怎么算的？",
+    a: "点选冰箱里有的食材，它会拿菜单里每道菜写的食材逐一对：齐全的排最前面并标「食材齐全」，缺的写清还差什么。盐、油、酱油这类调料不算「还差」。常用食材可以在「厨房管理」里增删。",
+  },
+  {
+    q: "点菜之后主人能看到吗？",
+    a: "能。家人在「家人共享」里给想吃的菜点「点菜」，主人打开同一页就能看到谁想吃什么；做完了主人可以一键清空标记。",
+  },
+  {
+    q: "厨艺等级和经验怎么涨？",
+    a: "记一次做菜 +10 经验，第一次做某道菜再 +20，传成品照 +5。经验够了自动升级，在「我的」等级卡或回顾页能看到进度和成就徽章。",
+  },
+  {
+    q: "我的菜单数据存在哪里？能导出吗？",
+    a: "菜品、图片和原视频都保存在这个应用里。到「我的 → 设置」可以导出 JSON 文件备份，或复制一份文本清单分享。",
+  },
+];
+
+function HelpView({
+  showError,
+  setNotice,
+}: {
+  showError: (e: unknown) => void;
+  setNotice: (s: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const [content, setContent] = useState("");
+  const [contentError, setContentError] = useState("");
+  const feedbackQuery = useQuery({
+    queryKey: ["feedback"],
+    queryFn: () => api.list_feedback({}),
+  });
+  const submit = useMutation({
+    mutationFn: () => api.submit_feedback({ content: content.trim() }),
+    onSuccess: () => {
+      setContent("");
+      setContentError("");
+      void queryClient.invalidateQueries({ queryKey: ["feedback"] });
+      setNotice("反馈已提交，谢谢你");
+    },
+    onError: showError,
+  });
+  const received = feedbackQuery.data?.items ?? [];
+
+  return (
+    <div className="pb-4">
+      <p className="-mt-1 text-sm text-[#8E8E93]">常见问题，或者说说你的想法</p>
+
+      <section aria-label="常见问题" className="mt-4">
+        <div className="overflow-hidden rounded-[24px] bg-[#F5F5F7]">
+          {HELP_FAQS.map((faq, i) => {
+            const open = openIndex === i;
+            return (
+              <div
+                key={faq.q}
+                className={i < HELP_FAQS.length - 1 ? "border-b border-black/[0.05]" : ""}
+              >
+                <button
+                  type="button"
+                  aria-label={`${open ? "收起" : "展开"}问题：${faq.q}`}
+                  aria-expanded={open}
+                  onClick={() => setOpenIndex(open ? null : i)}
+                  className="flex w-full items-center gap-3 px-4 py-3.5 text-left active:bg-black/[0.03]"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white">
+                    <CircleHelp size={17} strokeWidth={1.8} aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1 text-[15px] font-semibold">
+                    {faq.q}
+                  </span>
+                  <ChevronDown
+                    size={16}
+                    aria-hidden
+                    className={`shrink-0 text-[#C7C7CC] transition-transform ${
+                      open ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+                {open && (
+                  <p className="fade-in px-4 pb-4 pl-16 text-sm leading-relaxed text-[#636366]">
+                    {faq.a}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section aria-label="提交反馈" className="mt-6">
+        <h2 className="text-[19px] font-bold">说说你的想法</h2>
+        <div className="mt-3 rounded-[24px] bg-[#F5F5F7] px-4 py-3">
+          <textarea
+            {...FIELDS.submit_feedback.content}
+            aria-label="反馈内容"
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            placeholder="哪里不好用、想要什么功能，都可以写在这里"
+            rows={4}
+            className="w-full resize-none bg-transparent text-[15px] leading-relaxed placeholder:text-[#AEAEB2]"
+          />
+        </div>
+        {contentError && (
+          <p role="alert" className="mt-2 px-1 text-sm text-[#C0392B]">
+            {contentError}
+          </p>
+        )}
+        <button
+          type="button"
+          aria-label="提交反馈"
+          disabled={submit.isPending}
+          onClick={() => {
+            if (!content.trim()) {
+              setContentError("写点什么再提交");
+              return;
+            }
+            submit.mutate();
+          }}
+          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-full bg-[#1C1C1E] py-3.5 text-[15px] font-semibold text-white shadow-[0_8px_20px_rgba(0,0,0,0.20)] active:scale-[0.98] disabled:opacity-40"
+        >
+          <MessageCircle size={17} aria-hidden /> 提交反馈
+        </button>
+      </section>
+
+      {received.length > 0 && (
+        <section aria-label="收到的反馈" className="mt-6">
+          <h2 className="text-[19px] font-bold">收到的反馈</h2>
+          <div className="mt-3 overflow-hidden rounded-[24px] bg-[#F5F5F7]">
+            {received.map((item, i) => (
+              <div
+                key={item.id}
+                className={`px-5 py-3.5 ${
+                  i < received.length - 1
+                    ? "border-b border-black/[0.05]"
+                    : ""
+                }`}
+              >
+                <p className="text-[15px] leading-relaxed">{item.content}</p>
+                <p className="mt-1 text-[13px] tabular-nums text-[#AEAEB2]">
+                  {item.author_name || "家人"} ·{" "}
+                  {new Date(item.created_at).toLocaleDateString("zh-CN")}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- 厨房管理 ---------------- */
+
+function KitchenView({
+  categories,
+  dishes,
+  onPickCategory,
+  invalidate,
+  showError,
+  setNotice,
+}: {
+  categories: Category[];
+  dishes: Dish[];
+  onPickCategory: (dimension: VisibleDimension, name: string) => void;
+  invalidate: () => void;
+  showError: (e: unknown) => void;
+  setNotice: (s: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const ingredientsQuery = useQuery({
+    queryKey: ["kitchen-ingredients"],
+    queryFn: () => api.list_kitchen_ingredients({}),
+  });
+  const ingredients = ingredientsQuery.data?.ingredients ?? [];
+  const [newIngredient, setNewIngredient] = useState("");
+  const [ingredientError, setIngredientError] = useState("");
+
+  const refreshIngredients = () =>
+    void queryClient.invalidateQueries({ queryKey: ["kitchen-ingredients"] });
+  const addIngredient = useMutation({
+    mutationFn: (name: string) => api.add_kitchen_ingredient({ name }),
+    onSuccess: () => {
+      refreshIngredients();
+      setNewIngredient("");
+      setIngredientError("");
+      setNotice("食材已添加，冰箱推荐里能点选了");
+    },
+    onError: (e) =>
+      setIngredientError(e instanceof Error ? e.message : "添加失败，请重试"),
+  });
+  const deleteIngredient = useMutation({
+    mutationFn: (id: number) => api.delete_kitchen_ingredient({ id }),
+    onSuccess: refreshIngredients,
+    onError: showError,
+  });
+
+  return (
+    <div className="pb-4">
+      <p className="-mt-1 text-sm text-[#8E8E93]">分类和常用食材都在这里管</p>
+
+      <section aria-label="食材管理" className="mt-5">
+        <h2 className="text-[19px] font-bold">常用食材</h2>
+        <p className="mt-1 text-sm text-[#8E8E93]">
+          冰箱推荐里点选的就是这些，点 × 删掉
+        </p>
+        <div className="mt-3 rounded-[24px] bg-[#F5F5F7] px-4 py-4">
+          {ingredientsQuery.isPending ? (
+            <p className="py-4 text-center text-sm text-[#8E8E93]">正在加载…</p>
+          ) : ingredients.length === 0 ? (
+            <p className="py-2 text-center text-sm text-[#8E8E93]">
+              还没有常用食材，在下面添加
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {ingredients.map((ing) => (
+                <span
+                  key={ing.id}
+                  className="flex items-center gap-1 rounded-full bg-white py-1.5 pl-3.5 pr-1.5 text-[14px] font-medium"
+                >
+                  {ing.name}
+                  <button
+                    type="button"
+                    aria-label={`删除食材${ing.name}`}
+                    disabled={deleteIngredient.isPending}
+                    onClick={() => deleteIngredient.mutate(ing.id)}
+                    className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F5F5F7] text-[#8E8E93] active:scale-90 disabled:opacity-40"
+                  >
+                    <X size={13} aria-hidden />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="mt-4 flex items-center gap-2 rounded-full bg-white p-1.5 pl-4">
+            <input
+              {...FIELDS.add_kitchen_ingredient.name}
+              aria-label="新增常用食材名称"
+              value={newIngredient}
+              onChange={(e) => setNewIngredient(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.nativeEvent.isComposing &&
+                  newIngredient.trim()
+                ) {
+                  addIngredient.mutate(newIngredient.trim());
+                }
+              }}
+              placeholder="加一样常用食材，比如：排骨"
+              className="h-10 min-w-0 flex-1 bg-transparent text-[15px] placeholder:text-[#AEAEB2]"
+            />
+            <button
+              type="button"
+              aria-label="添加常用食材"
+              disabled={!newIngredient.trim() || addIngredient.isPending}
+              onClick={() => addIngredient.mutate(newIngredient.trim())}
+              className="flex shrink-0 items-center gap-1 rounded-full bg-[#1C1C1E] px-4 py-2.5 text-sm font-semibold text-white active:scale-95 disabled:opacity-40"
+            >
+              <Plus size={15} strokeWidth={2.4} aria-hidden /> 添加食材
+            </button>
+          </div>
+          {ingredientError && (
+            <p role="alert" className="mt-2 px-1 text-sm text-[#C0392B]">
+              {ingredientError}
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section aria-label="分类管理" className="mt-6">
+        <h2 className="text-[19px] font-bold">分类管理</h2>
+        <p className="mt-1 text-sm text-[#8E8E93]">
+          餐次、类型、主食材，点名称改名
+        </p>
+        <CategoriesView
+          categories={categories}
+          dishes={dishes}
+          onPick={onPickCategory}
+          invalidate={invalidate}
+          showError={showError}
+          setNotice={setNotice}
+          embedded
+        />
+      </section>
+    </div>
+  );
+}
+
+/* ---------------- 一周菜单 / 买菜清单 / 熟练度 / 月报 ---------------- */
+
+function mondayOfDate(d: Date): Date {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const offset = (x.getDay() + 6) % 7;
+  x.setDate(x.getDate() - offset);
+  return x;
+}
+
+function addDaysToStr(dateStr: string, days: number): string {
+  const d = new Date(`${dateStr}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return localDateStr(d);
+}
+
+const WEEKDAY_LABEL = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+
+function WeekPlanView({
+  dishes,
+  onOpenDish,
+  showError,
+  setNotice,
+}: {
+  dishes: Dish[];
+  onOpenDish: (id: number) => void;
+  showError: (e: unknown) => void;
+  setNotice: (text: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [weekOffset, setWeekOffset] = useState(0);
+  const monday = useMemo(() => {
+    const m = mondayOfDate(new Date());
+    m.setDate(m.getDate() + weekOffset * 7);
+    return localDateStr(m);
+  }, [weekOffset]);
+  const todayStr = localDateStr(new Date());
+  const [pickTarget, setPickTarget] = useState<{
+    date: string;
+    meal: "午餐" | "晚餐";
+  } | null>(null);
+  const [filling, setFilling] = useState(false);
+
+  const planQuery = useQuery({
+    queryKey: ["week-plan", monday],
+    queryFn: () => api.get_week_plan({ start_date: monday }),
+  });
+  const slots = planQuery.data?.slots ?? [];
+  const dishById = useMemo(
+    () => new Map(dishes.map((d) => [d.id, d])),
+    [dishes],
+  );
+  const slotDish = (date: string, meal: string): Dish | null => {
+    const slot = slots.find((s) => s.plan_date === date && s.meal === meal);
+    return slot ? (dishById.get(slot.dish_id) ?? null) : null;
+  };
+  const plannedCount = slots.filter((s) => dishById.has(s.dish_id)).length;
+
+  const setSlot = useMutation({
+    mutationFn: (args: {
+      plan_date: string;
+      meal: "午餐" | "晚餐";
+      dish_id: number | null;
+    }) => api.set_week_plan(args),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["week-plan"] });
+    },
+    onError: showError,
+  });
+
+  const randomDishFor = (meal: string, usedIds: Set<number>): Dish | null => {
+    if (dishes.length === 0) return null;
+    const suited = dishes.filter((d) => d.meals.includes(meal));
+    const pool = suited.length > 0 ? suited : dishes;
+    const fresh = pool.filter((d) => !usedIds.has(d.id));
+    const from = fresh.length > 0 ? fresh : pool;
+    return from[Math.floor(Math.random() * from.length)] ?? null;
+  };
+
+  const fillEmpty = async () => {
+    if (dishes.length === 0) {
+      setNotice("菜单还是空的，先添加几道菜再排");
+      return;
+    }
+    setFilling(true);
+    try {
+      const used = new Set(slots.map((s) => s.dish_id));
+      let filled = 0;
+      for (let i = 0; i < 7; i++) {
+        const date = addDaysToStr(monday, i);
+        for (const meal of ["午餐", "晚餐"] as const) {
+          if (slotDish(date, meal)) continue;
+          const dish = randomDishFor(meal, used);
+          if (!dish) continue;
+          used.add(dish.id);
+          await api.set_week_plan({ plan_date: date, meal, dish_id: dish.id });
+          filled++;
+        }
+      }
+      await queryClient.invalidateQueries({ queryKey: ["week-plan"] });
+      setNotice(filled > 0 ? `抽满了 ${filled} 个空位` : "这周已经排满啦");
+    } catch (e) {
+      showError(e);
+    } finally {
+      setFilling(false);
+    }
+  };
+
+  const mondayDate = new Date(`${monday}T00:00:00`);
+  const sundayDate = new Date(`${addDaysToStr(monday, 6)}T00:00:00`);
+  const rangeLabel = `${mondayDate.getMonth() + 1}月${mondayDate.getDate()}日 – ${sundayDate.getMonth() + 1}月${sundayDate.getDate()}日`;
+
+  return (
+    <div className="mt-2">
+      <div className="flex items-center justify-between">
+        <p className="text-sm tabular-nums text-[#8E8E93]">
+          {rangeLabel} · 已排 {plannedCount}/14 餐
+        </p>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            aria-label="上一周"
+            onClick={() => setWeekOffset((v) => v - 1)}
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F5F7]"
+          >
+            <ChevronLeft size={16} aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label="回到本周"
+            onClick={() => setWeekOffset(0)}
+            className={`rounded-full px-3 py-1.5 text-sm font-medium ${
+              weekOffset === 0 ? "bg-[#1C1C1E] text-white" : "bg-[#F5F5F7]"
+            }`}
+          >
+            本周
+          </button>
+          <button
+            type="button"
+            aria-label="下一周"
+            onClick={() => setWeekOffset((v) => v + 1)}
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F5F7]"
+          >
+            <ChevronRight size={16} aria-hidden />
+          </button>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        aria-label="抽满空位"
+        disabled={filling}
+        onClick={() => void fillEmpty()}
+        className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-[#1C1C1E] py-3 text-[15px] font-semibold text-white active:scale-[0.99] disabled:opacity-40"
+      >
+        <Shuffle size={16} aria-hidden />
+        {filling ? "正在抽…" : "抽满空位"}
+      </button>
+      <p className="mt-2 text-center text-[13px] text-[#AEAEB2]">
+        点任意一餐选菜，也可以随机抽一道
+      </p>
+
+      <div className="mt-4 flex flex-col gap-3">
+        {WEEKDAY_LABEL.map((label, i) => {
+          const date = addDaysToStr(monday, i);
+          const d = new Date(`${date}T00:00:00`);
+          const isToday = date === todayStr;
+          return (
+            <section
+              key={date}
+              aria-label={`${label}的菜单`}
+              className={`rounded-[24px] border bg-white/80 px-4 py-3.5 backdrop-blur-xl ${
+                isToday
+                  ? "border-[#1C1C1E]/20 shadow-[0_10px_32px_rgba(0,0,0,0.06)]"
+                  : "border-black/[0.03]"
+              }`}
+            >
+              <div className="flex items-baseline gap-2">
+                <h2 className="text-[15px] font-semibold">{label}</h2>
+                <span className="text-[13px] tabular-nums text-[#8E8E93]">
+                  {d.getMonth() + 1}月{d.getDate()}日
+                </span>
+                {isToday && (
+                  <span className="rounded-full bg-[#1C1C1E] px-2 py-0.5 text-[11px] font-medium text-white">
+                    今天
+                  </span>
+                )}
+              </div>
+              <div className="mt-2.5 flex flex-col gap-2">
+                {(["午餐", "晚餐"] as const).map((meal) => {
+                  const dish = slotDish(date, meal);
+                  return (
+                    <div key={meal} className="flex items-center gap-3">
+                      <span className="w-9 shrink-0 text-[13px] font-medium text-[#8E8E93]">
+                        {meal}
+                      </span>
+                      {dish ? (
+                        <>
+                          <button
+                            type="button"
+                            aria-label={`查看${label}${meal}的${dish.name}`}
+                            onClick={() => onOpenDish(dish.id)}
+                            className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl bg-[#F5F5F7] px-3 py-2 text-left active:scale-[0.99]"
+                          >
+                            <CoverThumb dish={dish} size={40} />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[15px] font-medium">
+                                {dish.name}
+                              </span>
+                              <span className="block truncate text-[12px] text-[#8E8E93]">
+                                {[dish.type, dish.main_ingredient]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`换掉${label}${meal}`}
+                            onClick={() => setPickTarget({ date, meal })}
+                            className="shrink-0 rounded-full bg-[#F5F5F7] px-3 py-2 text-[13px] font-medium"
+                          >
+                            换
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label={`给${label}${meal}选菜`}
+                          onClick={() => setPickTarget({ date, meal })}
+                          className="flex flex-1 items-center gap-2 rounded-2xl border border-dashed border-black/10 px-3 py-3 text-left text-[14px] text-[#AEAEB2] active:scale-[0.99]"
+                        >
+                          <Plus size={15} aria-hidden />
+                          还没排，点一下选菜
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+
+      {pickTarget && (
+        <WeekPickSheet
+          dishes={dishes}
+          meal={pickTarget.meal}
+          currentDishId={slotDish(pickTarget.date, pickTarget.meal)?.id ?? null}
+          onClose={() => setPickTarget(null)}
+          onPick={(dishId) => {
+            setSlot.mutate({
+              plan_date: pickTarget.date,
+              meal: pickTarget.meal,
+              dish_id: dishId,
+            });
+            setPickTarget(null);
+          }}
+          onRandom={() => {
+            const used = new Set(slots.map((s) => s.dish_id));
+            const dish = randomDishFor(pickTarget.meal, used);
+            if (dish) {
+              setSlot.mutate({
+                plan_date: pickTarget.date,
+                meal: pickTarget.meal,
+                dish_id: dish.id,
+              });
+              setNotice(`抽中了「${dish.name}」`);
+            }
+            setPickTarget(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function WeekPickSheet({
+  dishes,
+  meal,
+  currentDishId,
+  onClose,
+  onPick,
+  onRandom,
+}: {
+  dishes: Dish[];
+  meal: "午餐" | "晚餐";
+  currentDishId: number | null;
+  onClose: () => void;
+  onPick: (dishId: number | null) => void;
+  onRandom: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const q = query.trim();
+  const list = dishes.filter(
+    (d) =>
+      !q ||
+      d.name.includes(q) ||
+      (d.main_ingredient ?? "").includes(q) ||
+      (d.type ?? "").includes(q),
+  );
+  const suited = list.filter((d) => d.meals.includes(meal));
+  const others = list.filter((d) => !d.meals.includes(meal));
+  const ordered = [...suited, ...others];
+
+  return (
+    <div
+      className="fade-in fixed inset-0 z-50 flex items-end justify-center bg-black/35 backdrop-blur-[2px]"
+      role="dialog"
+      aria-label={`选一道菜当${meal}`}
+      onClick={onClose}
+    >
+      <div
+        className="sheet-up flex max-h-[86dvh] w-full max-w-xl flex-col rounded-t-[28px] bg-white px-5 pb-safe pt-3"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div aria-hidden className="mx-auto h-1 w-10 rounded-full bg-black/15" />
+        <div className="mt-4 flex items-start justify-between gap-3">
+          <h2 className="text-[20px] font-bold tracking-tight">
+            选一道菜当{meal}
+          </h2>
+          <button
+            type="button"
+            aria-label="关闭选菜"
+            onClick={onClose}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F5F5F7]"
+          >
+            <X size={17} aria-hidden />
+          </button>
+        </div>
+        <div className="mt-3 flex gap-2">
+          <button
+            type="button"
+            aria-label="随机抽一道"
+            onClick={onRandom}
+            className="flex flex-1 items-center justify-center gap-2 rounded-full bg-[#1C1C1E] py-2.5 text-sm font-semibold text-white active:scale-[0.99]"
+          >
+            <Shuffle size={15} aria-hidden /> 随机抽一道
+          </button>
+          {currentDishId != null && (
+            <button
+              type="button"
+              aria-label="清空这一餐"
+              onClick={() => onPick(null)}
+              className="rounded-full bg-[#F5F5F7] px-4 py-2.5 text-sm font-medium"
+            >
+              清空这一餐
+            </button>
+          )}
+        </div>
+        <label className="mt-3 flex items-center gap-2 rounded-full bg-[#F5F5F7] px-4 py-2.5">
+          <Search size={16} aria-hidden className="shrink-0 text-[#AEAEB2]" />
+          <input
+            aria-label="搜索要排的菜"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索菜名或食材"
+            className="min-w-0 flex-1 bg-transparent text-[15px]"
+          />
+        </label>
+        <div className="mt-3 min-h-0 flex-1 overflow-y-auto pb-4">
+          {ordered.length === 0 ? (
+            <p className="py-10 text-center text-sm text-[#8E8E93]">
+              {dishes.length === 0
+                ? "菜单还是空的，先添加几道菜"
+                : "没找到这道菜，换个词试试"}
+            </p>
+          ) : (
+            ordered.map((dish) => (
+              <button
+                key={dish.id}
+                type="button"
+                aria-label={`排${dish.name}`}
+                onClick={() => onPick(dish.id)}
+                className="flex w-full items-center gap-3 rounded-2xl px-2 py-2 text-left active:bg-black/[0.03]"
+              >
+                <CoverThumb dish={dish} size={44} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] font-medium">
+                    {dish.name}
+                  </span>
+                  <span className="block truncate text-[12px] text-[#8E8E93]">
+                    {[...dish.meals, dish.type, dish.main_ingredient]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </span>
+                {dish.id === currentDishId && (
+                  <Check size={17} aria-hidden className="shrink-0" />
+                )}
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ShoppingView({
+  showError,
+  setNotice,
+}: {
+  showError: (e: unknown) => void;
+  setNotice: (text: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [weekOffset, setWeekOffset] = useState(0);
+  const monday = useMemo(() => {
+    const m = mondayOfDate(new Date());
+    m.setDate(m.getDate() + weekOffset * 7);
+    return localDateStr(m);
+  }, [weekOffset]);
+  const [draft, setDraft] = useState("");
+  const [draftError, setDraftError] = useState("");
+
+  const listQuery = useQuery({
+    queryKey: ["shopping"],
+    queryFn: () => api.list_shopping({}),
+  });
+  const items = listQuery.data?.items ?? [];
+  const checkedCount = items.filter((i) => i.checked).length;
+
+  const invalidate = () =>
+    void queryClient.invalidateQueries({ queryKey: ["shopping"] });
+
+  const generate = useMutation({
+    mutationFn: () => api.generate_shopping({ start_date: monday }),
+    onSuccess: (data) => {
+      invalidate();
+      setNotice(
+        data.dish_count > 0
+          ? `按这周 ${data.dish_count} 道菜合并好了`
+          : "这周还没排菜，先去一周菜单排几道",
+      );
+    },
+    onError: showError,
+  });
+  const addItem = useMutation({
+    mutationFn: (name: string) => api.add_shopping_item({ name }),
+    onSuccess: () => {
+      setDraft("");
+      invalidate();
+    },
+    onError: showError,
+  });
+  const toggleItem = useMutation({
+    mutationFn: (item: ShoppingItem) =>
+      api.update_shopping_item({ id: item.id, checked: !item.checked }),
+    onSuccess: invalidate,
+    onError: showError,
+  });
+  const deleteItem = useMutation({
+    mutationFn: (id: number) => api.delete_shopping_item({ id }),
+    onSuccess: invalidate,
+    onError: showError,
+  });
+  const clearChecked = useMutation({
+    mutationFn: () => api.clear_checked_shopping({}),
+    onSuccess: () => {
+      invalidate();
+      setNotice("买好的已经清掉啦");
+    },
+    onError: showError,
+  });
+
+  const mondayDate = new Date(`${monday}T00:00:00`);
+  const weekLabel =
+    weekOffset === 0
+      ? "本周"
+      : `${mondayDate.getMonth() + 1}月${mondayDate.getDate()}日那周`;
+
+  return (
+    <div className="mt-2">
+      <p className="text-sm tabular-nums text-[#8E8E93]">
+        {items.length > 0
+          ? `共 ${items.length} 样 · 已买 ${checkedCount} 样`
+          : "按一周菜单把食材合并成一张清单"}
+      </p>
+
+      <div className="mt-4 rounded-[24px] border border-black/[0.03] bg-white/80 px-4 py-4 backdrop-blur-xl">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[15px] font-medium">按菜单生成</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="上一周菜单"
+              onClick={() => setWeekOffset((v) => v - 1)}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F5F7]"
+            >
+              <ChevronLeft size={16} aria-hidden />
+            </button>
+            <span className="min-w-16 text-center text-sm font-medium">
+              {weekLabel}
+            </span>
+            <button
+              type="button"
+              aria-label="下一周菜单"
+              onClick={() => setWeekOffset((v) => v + 1)}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F5F7]"
+            >
+              <ChevronRight size={16} aria-hidden />
+            </button>
+          </div>
+        </div>
+        <button
+          type="button"
+          aria-label="按这周菜单生成买菜清单"
+          disabled={generate.isPending}
+          onClick={() => generate.mutate()}
+          className="mt-3 w-full rounded-full bg-[#1C1C1E] py-3 text-[15px] font-semibold text-white active:scale-[0.99] disabled:opacity-40"
+        >
+          {generate.isPending ? "正在合并…" : "按这周菜单生成"}
+        </button>
+        <p className="mt-2 text-[13px] text-[#AEAEB2]">
+          同名食材自动合并；已勾选和手动加的不会被冲掉
+        </p>
+      </div>
+
+      <form
+        className="mt-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!draft.trim()) {
+            setDraftError("先写一样要买的东西");
+            return;
+          }
+          setDraftError("");
+          addItem.mutate(draft.trim());
+        }}
+      >
+        <div className="flex gap-2">
+          <label className="flex min-w-0 flex-1 items-center rounded-full bg-[#F5F5F7] px-4 py-2.5">
+            <input
+              {...FIELDS.add_shopping_item.name}
+              aria-label="手动添加要买的东西"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="手动加一样，比如：鸡蛋"
+              className="min-w-0 flex-1 bg-transparent text-[15px]"
+            />
+          </label>
+          <button
+            type="submit"
+            aria-label="添加这一样"
+            disabled={addItem.isPending}
+            className="shrink-0 rounded-full bg-[#1C1C1E] px-5 py-2.5 text-sm font-semibold text-white active:scale-[0.99] disabled:opacity-40"
+          >
+            添加
+          </button>
+        </div>
+        {draftError && (
+          <p className="mt-1.5 px-2 text-[13px] text-[#C0392B]">{draftError}</p>
+        )}
+      </form>
+
+      {listQuery.isLoading ? (
+        <p className="py-16 text-center text-sm text-[#8E8E93]">正在打开清单…</p>
+      ) : items.length === 0 ? (
+        <div className="py-16 text-center">
+          <ShoppingBasket
+            size={36}
+            strokeWidth={1.4}
+            aria-hidden
+            className="mx-auto text-[#C7C7CC]"
+          />
+          <p className="mt-3 text-sm text-[#8E8E93]">
+            清单是空的
+            <br />
+            排好一周菜单，点上面生成
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="mt-4 overflow-hidden rounded-[24px] border border-black/[0.03] bg-white/80 px-2 py-1 backdrop-blur-xl">
+            {items.map((item, i) => (
+              <div
+                key={item.id}
+                className={`flex items-center gap-2 px-2 py-1 ${
+                  i < items.length - 1 ? "border-b border-black/[0.05]" : ""
+                }`}
+              >
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={item.checked}
+                  aria-label={`${item.checked ? "取消已买" : "标记已买"}：${item.name}`}
+                  onClick={() => toggleItem.mutate(item)}
+                  className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left"
+                >
+                  <span
+                    aria-hidden
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition ${
+                      item.checked
+                        ? "border-[#1C1C1E] bg-[#1C1C1E] text-white"
+                        : "border-black/15 text-transparent"
+                    }`}
+                  >
+                    <Check size={14} strokeWidth={3} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={`block truncate text-[15px] font-medium ${
+                        item.checked ? "text-[#AEAEB2] line-through" : ""
+                      }`}
+                    >
+                      {item.name}
+                    </span>
+                    {item.source && (
+                      <span className="block truncate text-[12px] text-[#AEAEB2]">
+                        用在：{item.source}
+                      </span>
+                    )}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-label={`删掉${item.name}`}
+                  onClick={() => deleteItem.mutate(item.id)}
+                  className="shrink-0 rounded-full p-2 text-[#C7C7CC] active:bg-black/[0.03]"
+                >
+                  <Trash2 size={15} aria-hidden />
+                </button>
+              </div>
+            ))}
+          </div>
+          {checkedCount > 0 && (
+            <button
+              type="button"
+              aria-label="清除已买的"
+              disabled={clearChecked.isPending}
+              onClick={() => clearChecked.mutate()}
+              className="mt-3 w-full rounded-full bg-[#F5F5F7] py-3 text-sm font-medium active:scale-[0.99] disabled:opacity-40"
+            >
+              清除已买的（{checkedCount} 样）
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+type MasteryTier = {
+  key: "locked" | "unlocked" | "skilled" | "signature";
+  label: string;
+  border: string;
+  badgeBg: string;
+  badgeText: string;
+};
+
+function masteryTier(doneCount: number): MasteryTier {
+  if (doneCount >= 10)
+    return {
+      key: "signature",
+      label: "拿手菜",
+      border: "#C9A86A",
+      badgeBg: "#F7EFE0",
+      badgeText: "#8A6D2F",
+    };
+  if (doneCount >= 3)
+    return {
+      key: "skilled",
+      label: "熟练",
+      border: "#B8BCC4",
+      badgeBg: "#EDEEF1",
+      badgeText: "#5A5E66",
+    };
+  if (doneCount >= 1)
+    return {
+      key: "unlocked",
+      label: "已解锁",
+      border: "#D8D8DE",
+      badgeBg: "#F5F5F7",
+      badgeText: "#8E8E93",
+    };
+  return {
+    key: "locked",
+    label: "未解锁",
+    border: "rgba(0,0,0,0.06)",
+    badgeBg: "#F5F5F7",
+    badgeText: "#AEAEB2",
+  };
+}
+
+function MasteryView({
+  dishes,
+  onOpenDish,
+}: {
+  dishes: Dish[];
+  onOpenDish: (id: number) => void;
+}) {
+  const [filter, setFilter] = useState<MasteryTier["key"] | "all">("all");
+  const sorted = useMemo(
+    () =>
+      [...dishes].sort(
+        (a, b) => b.done_count - a.done_count || a.name.localeCompare(b.name),
+      ),
+    [dishes],
+  );
+  const countOf = (key: MasteryTier["key"]) =>
+    dishes.filter((d) => masteryTier(d.done_count).key === key).length;
+  const visible =
+    filter === "all"
+      ? sorted
+      : sorted.filter((d) => masteryTier(d.done_count).key === filter);
+
+  const chips: { key: MasteryTier["key"] | "all"; label: string }[] = [
+    { key: "all", label: `全部 ${dishes.length}` },
+    { key: "signature", label: `拿手菜 ${countOf("signature")}` },
+    { key: "skilled", label: `熟练 ${countOf("skilled")}` },
+    { key: "unlocked", label: `已解锁 ${countOf("unlocked")}` },
+    { key: "locked", label: `未解锁 ${countOf("locked")}` },
+  ];
+
+  return (
+    <div className="mt-2">
+      <p className="text-sm text-[#8E8E93]">
+        做 1 次解锁 · 3 次熟练 · 10 次成为拿手菜，边框从灰到银到金
+      </p>
+      <div
+        className="no-scrollbar -mx-5 mt-4 flex gap-1.5 overflow-x-auto px-5"
+        role="group"
+        aria-label="按熟练度筛选"
+      >
+        {chips.map((chip) => (
+          <button
+            key={chip.key}
+            type="button"
+            aria-pressed={filter === chip.key}
+            aria-label={`只看${chip.label}`}
+            onClick={() => setFilter(chip.key)}
+            className={`shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[15px] tabular-nums transition ${
+              filter === chip.key
+                ? "bg-[#1C1C1E] font-medium text-white"
+                : "bg-[#F5F5F7] text-[#3A3A3C]"
+            }`}
+          >
+            {chip.label}
+          </button>
+        ))}
+      </div>
+
+      {visible.length === 0 ? (
+        <p className="py-16 text-center text-sm text-[#8E8E93]">
+          {dishes.length === 0
+            ? "菜单还是空的，先添加几道菜"
+            : "这个等级还没有菜，做几次就有了"}
+        </p>
+      ) : (
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          {visible.map((dish) => {
+            const tier = masteryTier(dish.done_count);
+            const nextAt =
+              dish.done_count >= 10
+                ? null
+                : dish.done_count >= 3
+                  ? 10
+                  : dish.done_count >= 1
+                    ? 3
+                    : 1;
+            const prevAt =
+              dish.done_count >= 10 ? 10 : dish.done_count >= 3 ? 3 : dish.done_count >= 1 ? 1 : 0;
+            const progress =
+              nextAt == null
+                ? 100
+                : Math.round(
+                    ((dish.done_count - prevAt) / (nextAt - prevAt)) * 100,
+                  );
+            return (
+              <button
+                key={dish.id}
+                type="button"
+                aria-label={`查看${dish.name}，${tier.label}，做过 ${dish.done_count} 次`}
+                onClick={() => onOpenDish(dish.id)}
+                className="rounded-[24px] bg-white/85 p-3 text-left backdrop-blur-xl active:scale-[0.99]"
+                style={{
+                  border: `${tier.key === "signature" ? 2 : 1.5}px solid ${tier.border}`,
+                  boxShadow:
+                    tier.key === "signature"
+                      ? "0 10px 28px rgba(201,168,106,0.25)"
+                      : "0 6px 20px rgba(0,0,0,0.04)",
+                }}
+              >
+                <span className="relative block">
+                  {dish.cover_url ? (
+                    <img
+                      src={dish.cover_url}
+                      alt={`${dish.name}封面`}
+                      loading="lazy"
+                      decoding="async"
+                      className="aspect-[4/3] w-full rounded-2xl object-cover"
+                    />
+                  ) : (
+                    <span
+                      aria-hidden
+                      className="flex aspect-[4/3] w-full items-center justify-center rounded-2xl text-[28px] font-bold text-[#1C1C1E]/35"
+                      style={{
+                        background: `linear-gradient(135deg, ${pastelFor(dish.name)[0]}, ${pastelFor(dish.name)[1]})`,
+                      }}
+                    >
+                      {dish.name.slice(0, 1)}
+                    </span>
+                  )}
+                  <span
+                    className="absolute left-2 top-2 rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                    style={{ background: tier.badgeBg, color: tier.badgeText }}
+                  >
+                    {tier.label}
+                  </span>
+                </span>
+                <span className="mt-2.5 block truncate text-[15px] font-semibold">
+                  {dish.name}
+                </span>
+                <span className="mt-0.5 block text-[12px] tabular-nums text-[#8E8E93]">
+                  做过 {dish.done_count} 次
+                  {nextAt != null
+                    ? ` · 再做 ${nextAt - dish.done_count} 次${
+                        nextAt === 1
+                          ? "解锁"
+                          : nextAt === 3
+                            ? "到熟练"
+                            : "成拿手菜"
+                      }`
+                    : " · 已是拿手菜"}
+                </span>
+                <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-[#EDEDEF]">
+                  <span
+                    className="block h-full rounded-full transition-all duration-500"
+                    style={{
+                      width: `${Math.max(4, progress)}%`,
+                      background: tier.border,
+                    }}
+                  />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MonthlyView({
+  showError,
+  setNotice,
+}: {
+  showError: (e: unknown) => void;
+  setNotice: (text: string) => void;
+}) {
+  const now = new Date();
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const [month, setMonth] = useState(currentMonth);
+  const [posterUrl, setPosterUrl] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
+
+  const reportQuery = useQuery({
+    queryKey: ["monthly", month],
+    queryFn: () => api.get_monthly_report({ month }),
+  });
+  const report = reportQuery.data ?? null;
+
+  const shiftMonth = (delta: number) => {
+    const [y = now.getFullYear(), m = 1] = month.split("-").map(Number);
+    const d = new Date(y, m - 1 + delta, 1);
+    setMonth(
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
+    );
+  };
+  const [monthYear = "", monthNum = ""] = month.split("-");
+  const monthLabel = `${monthYear}年${Number(monthNum)}月`;
+
+  useEffect(() => {
+    if (!report) {
+      setPosterUrl(null);
+      return;
+    }
+    const canvas = drawMonthlyPoster(report, monthLabel);
+    setPosterUrl(canvas.toDataURL("image/png"));
+  }, [report, monthLabel]);
+
+  const savePoster = () => {
+    if (!report) return;
+    const canvas = drawMonthlyPoster(report, monthLabel);
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        setNotice("海报生成失败，再试一次");
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `厨房月报-${month}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setNotice("海报已保存");
+    }, "image/png");
+  };
+
+  const sharePoster = async () => {
+    if (!report || sharing) return;
+    setSharing(true);
+    try {
+      const canvas = drawMonthlyPoster(report, monthLabel);
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/png"),
+      );
+      if (!blob) throw new Error("poster failed");
+      const file = new File([blob], `厨房月报-${month}.png`, {
+        type: "image/png",
+      });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: `${monthLabel}厨房月报` });
+      } else {
+        savePoster();
+      }
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      showError(e);
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  return (
+    <div className="mt-2">
+      <div className="flex items-center justify-between">
+        <p className="text-sm tabular-nums text-[#8E8E93]">{monthLabel}的厨房成绩</p>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            aria-label="上个月"
+            onClick={() => shiftMonth(-1)}
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F5F7]"
+          >
+            <ChevronLeft size={16} aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label="回到本月"
+            onClick={() => setMonth(currentMonth)}
+            className={`rounded-full px-3 py-1.5 text-sm font-medium ${
+              month === currentMonth
+                ? "bg-[#1C1C1E] text-white"
+                : "bg-[#F5F5F7]"
+            }`}
+          >
+            本月
+          </button>
+          <button
+            type="button"
+            aria-label="下个月"
+            disabled={month >= currentMonth}
+            onClick={() => shiftMonth(1)}
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F5F7] disabled:opacity-30"
+          >
+            <ChevronRight size={16} aria-hidden />
+          </button>
+        </div>
+      </div>
+
+      {reportQuery.isLoading || !report ? (
+        <p className="py-16 text-center text-sm text-[#8E8E93]">正在算这个月的成绩…</p>
+      ) : (
+        <>
+          <section
+            aria-label="月报数字"
+            className="mt-4 grid grid-cols-4 overflow-hidden rounded-[24px] border border-black/[0.03] bg-white/80 shadow-[0_10px_32px_rgba(0,0,0,0.05)] backdrop-blur-xl"
+          >
+            {[
+              { label: "做了几顿", value: report.cooks },
+              { label: "开火天数", value: report.fire_days },
+              { label: "新学几道", value: report.new_dishes.length },
+              {
+                label: "徽章",
+                value: `${report.badges_unlocked}/${report.badges_total}`,
+              },
+            ].map((s, i) => (
+              <div
+                key={s.label}
+                className={`flex flex-col items-center gap-1 py-4 ${
+                  i > 0 ? "border-l border-black/[0.03]" : ""
+                }`}
+              >
+                <span className="text-[24px] font-bold leading-none tabular-nums">
+                  {s.value}
+                </span>
+                <span className="text-xs text-[#8E8E93]">{s.label}</span>
+              </div>
+            ))}
+          </section>
+
+          <div className="mt-3 rounded-[24px] border border-black/[0.03] bg-white/80 px-5 py-4 backdrop-blur-xl">
+            <p className="text-[15px] font-medium">
+              Lv{report.level} {report.level_title}
+              <span className="ml-2 text-[13px] tabular-nums text-[#8E8E93]">
+                累计经验 {report.exp}
+              </span>
+            </p>
+            {report.cooks === 0 ? (
+              <p className="mt-2 text-sm leading-relaxed text-[#8E8E93]">
+                这个月还没开火记录。做一道菜记一次，月报就亮起来了。
+              </p>
+            ) : (
+              <>
+                {report.top_dishes.length > 0 && (
+                  <div className="mt-3 border-t border-black/[0.05] pt-3">
+                    <h2 className="text-[13px] font-medium text-[#8E8E93]">
+                      最常做
+                    </h2>
+                    <ul className="mt-1.5">
+                      {report.top_dishes.map((d) => (
+                        <li
+                          key={d.name}
+                          className="flex items-baseline justify-between py-1 text-[15px]"
+                        >
+                          <span className="min-w-0 truncate">{d.name}</span>
+                          <span className="shrink-0 tabular-nums text-[#8E8E93]">
+                            {d.count} 次
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {report.new_dishes.length > 0 && (
+                  <div className="mt-3 border-t border-black/[0.05] pt-3">
+                    <h2 className="text-[13px] font-medium text-[#8E8E93]">
+                      这个月新学的
+                    </h2>
+                    <p className="mt-1.5 text-[15px] leading-relaxed">
+                      {report.new_dishes.join("、")}
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          <h2 className="mt-6 px-1 text-[15px] font-semibold">分享海报</h2>
+          {posterUrl && (
+            <img
+              src={posterUrl}
+              alt={`${monthLabel}厨房月报海报预览`}
+              className="mt-3 w-full rounded-[24px] border border-black/[0.03] shadow-[0_10px_32px_rgba(0,0,0,0.06)]"
+            />
+          )}
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              aria-label="保存海报图片"
+              onClick={savePoster}
+              className="flex flex-1 items-center justify-center gap-2 rounded-full bg-[#1C1C1E] py-3 text-[15px] font-semibold text-white active:scale-[0.99]"
+            >
+              <Download size={16} aria-hidden /> 保存海报
+            </button>
+            <button
+              type="button"
+              aria-label="分享海报"
+              disabled={sharing}
+              onClick={() => void sharePoster()}
+              className="flex flex-1 items-center justify-center gap-2 rounded-full bg-[#F5F5F7] py-3 text-[15px] font-semibold active:scale-[0.99] disabled:opacity-40"
+            >
+              <Sparkles size={16} aria-hidden /> 分享
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// 月报海报：1080×1440，极光底 + 大数字，canvas 现画现存
+function drawMonthlyPoster(
+  report: MonthlyReport,
+  monthLabel: string,
+): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1080;
+  canvas.height = 1440;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return canvas;
+  const font = (weight: number, size: number) =>
+    `${weight} ${size}px -apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif`;
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(0, 0, 1080, 1440);
+  const blob = (x: number, y: number, r: number, color: string) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, color);
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  blob(180, 120, 620, "rgba(167,232,211,0.75)");
+  blob(940, 260, 640, "rgba(205,190,248,0.75)");
+  blob(540, 1380, 720, "rgba(252,205,222,0.8)");
+  blob(980, 1180, 520, "rgba(253,230,190,0.8)");
+
+  ctx.fillStyle = "#8E8E93";
+  ctx.font = font(500, 34);
+  ctx.textAlign = "center";
+  ctx.fillText("我的厨房月报", 540, 170);
+  ctx.fillStyle = "#1C1C1E";
+  ctx.font = font(700, 84);
+  ctx.fillText(monthLabel, 540, 272);
+  ctx.fillStyle = "#8E8E93";
+  ctx.font = font(500, 36);
+  ctx.fillText(
+    `Lv${report.level} · ${report.level_title} · 经验 ${report.exp}`,
+    540,
+    340,
+  );
+
+  const stats: [string, string][] = [
+    [`${report.cooks}`, "做了几顿"],
+    [`${report.fire_days}`, "开火天数"],
+    [`${report.new_dishes.length}`, "新学几道"],
+    [`${report.badges_unlocked}/${report.badges_total}`, "成就徽章"],
+  ];
+  stats.forEach(([value, label], i) => {
+    const x = 180 + (i % 2) * 720;
+    const y = 560 + Math.floor(i / 2) * 300;
+    ctx.fillStyle = "#1C1C1E";
+    ctx.font = font(700, 120);
+    ctx.fillText(value, x, y);
+    ctx.fillStyle = "#8E8E93";
+    ctx.font = font(500, 36);
+    ctx.fillText(label, x, y + 62);
+  });
+
+  let y = 1180;
+  const top = report.top_dishes[0];
+  if (top) {
+    ctx.fillStyle = "#1C1C1E";
+    ctx.font = font(600, 44);
+    const text = `最常做：${top.name}（${top.count} 次）`;
+    ctx.fillText(
+      text.length > 22 ? `${text.slice(0, 22)}…` : text,
+      540,
+      y,
+    );
+    y += 76;
+  }
+  if (report.new_dishes.length > 0) {
+    ctx.fillStyle = "#636366";
+    ctx.font = font(500, 38);
+    const text = `新学：${report.new_dishes.join("、")}`;
+    ctx.fillText(
+      text.length > 24 ? `${text.slice(0, 24)}…` : text,
+      540,
+      y,
+    );
+  }
+
+  ctx.fillStyle = "#AEAEB2";
+  ctx.font = font(500, 30);
+  ctx.fillText("M E N U · 我的菜单", 540, 1360);
+  return canvas;
+}
+
+/* ---------------- 回顾：等级 / 开火日历 / 徽章 ---------------- */
+
+function ReviewView({
+  dishes,
+  review,
+  loading,
+  onRecordPick,
+  onOpenDish,
+  onAddDish,
+  invalidate,
+  showError,
+  setNotice,
+}: {
+  dishes: Dish[];
+  review: Review | null;
+  loading: boolean;
+  onRecordPick: () => void;
+  onOpenDish: (id: number) => void;
+  onAddDish: () => void;
+  invalidate: () => void;
+  showError: (e: unknown) => void;
+  setNotice: (s: string) => void;
+}) {
+  const now = new Date();
+  const [monthCursor, setMonthCursor] = useState(
+    () => new Date(now.getFullYear(), now.getMonth(), 1),
+  );
+  const [confirmDeleteLog, setConfirmDeleteLog] = useState<number | null>(null);
+  const deleteLog = useMutation({
+    mutationFn: (id: number) => api.delete_cook_log({ id }),
+    onSuccess: () => {
+      setConfirmDeleteLog(null);
+      setNotice("已删掉这条记录，经验跟着回退了");
+      invalidate();
+    },
+    onError: showError,
+  });
+
+  if (loading || !review) {
+    return <p className="py-16 text-center text-sm text-[#8E8E93]">正在打开回顾…</p>;
+  }
+
+  const favoriteCount = dishes.filter((d) => d.status === "favorite").length;
+  const weeks = streakWeeks(review.calendar);
+  const progressPct = review.next_level_exp
+    ? Math.min(
+        100,
+        Math.max(
+          2,
+          ((review.exp - review.level_exp) /
+            (review.next_level_exp - review.level_exp)) *
+            100,
+        ),
+      )
+    : 100;
+
+  // 月历：周一开头，做了的日子黑圈亮起来
+  const countByDate = new Map(review.calendar.map((c) => [c.date, c.count]));
+  const year = monthCursor.getFullYear();
+  const month = monthCursor.getMonth();
+  const firstOffset = (new Date(year, month, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const todayStr = localDateStr(now);
+  const isCurrentMonth = year === now.getFullYear() && month === now.getMonth();
+  const monthCooks = review.calendar
+    .filter((c) => c.date.startsWith(`${year}-${String(month + 1).padStart(2, "0")}`))
+    .reduce((sum, c) => sum + c.count, 0);
+
+  return (
+    <>
+      {/* 等级卡 */}
+      <section
+        aria-label="厨艺等级"
+        className="mt-5 rounded-[28px] border border-black/[0.03] bg-white/85 px-5 py-5 shadow-[0_10px_32px_rgba(0,0,0,0.05)] backdrop-blur-xl"
+      >
+        <div className="flex items-center gap-4">
+          <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-[#F7EFE0] text-[19px] font-bold tabular-nums">
+            Lv{review.level}
+          </span>
+          <span className="min-w-0">
+            <span className="block text-[22px] font-bold leading-tight tracking-tight">
+              {review.level_title}
+            </span>
+            <span className="mt-0.5 block text-sm tabular-nums text-[#8E8E93]">
+              经验 {review.exp}
+              {review.next_level_exp ? ` / ${review.next_level_exp}` : " · 已满级"}
+            </span>
+          </span>
+        </div>
+        <div
+          className="mt-4 h-2.5 overflow-hidden rounded-full bg-[#EDEDEF]"
+          role="progressbar"
+          aria-label="升级进度"
+          aria-valuenow={review.exp}
+          aria-valuemax={review.next_level_exp ?? review.exp}
+        >
+          <div
+            className="h-full rounded-full bg-[#1C1C1E] transition-all duration-700"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+        <p className="mt-2.5 text-[13px] tabular-nums text-[#8E8E93]">
+          {review.next_level_exp
+            ? `再做 ${review.new_dishes_to_next} 道新菜就升级啦（还差 ${review.exp_to_next} 经验）`
+            : "家宴主理人，厨房就是你的主场"}
+        </p>
+      </section>
+
+      {/* 三个大数字 */}
+      <section
+        aria-label="回顾统计"
+        className="mt-3 grid grid-cols-3 overflow-hidden rounded-[24px] border border-black/[0.03] bg-white/80 shadow-[0_10px_32px_rgba(0,0,0,0.05)] backdrop-blur-xl"
+      >
+        {[
+          { value: `${favoriteCount}`, label: "收藏" },
+          { value: `${review.distinct_dishes}`, label: "做过" },
+          { value: `${weeks}周`, label: "连续开火" },
+        ].map((s, i) => (
+          <div
+            key={s.label}
+            className={`flex flex-col items-center gap-1 py-4 ${
+              i > 0 ? "border-l border-black/[0.03]" : ""
+            }`}
+          >
+            <span className="text-[26px] font-bold leading-none tabular-nums">
+              {s.value}
+            </span>
+            <span className="text-xs text-[#8E8E93]">{s.label}</span>
+          </div>
+        ))}
+      </section>
+
+      <button
+        type="button"
+        aria-label="记一次做菜"
+        onClick={dishes.length > 0 ? onRecordPick : onAddDish}
+        className="mt-3 w-full rounded-full bg-[#1C1C1E] py-3.5 text-[16px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.16)] transition active:scale-[0.98]"
+      >
+        {dishes.length > 0 ? "记一次做菜" : "先添加一道菜"}
+      </button>
+      <p className="mt-2 text-center text-xs text-[#AEAEB2]">
+        做一次 +10 经验 · 第一次做某道菜再 +20 · 传成品照 +5
+      </p>
+
+      {/* 开火日历 */}
+      <section aria-label="开火日历" className="mt-7">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-[17px] font-bold tracking-tight">开火日历</h2>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              aria-label="上个月"
+              onClick={() => setMonthCursor(new Date(year, month - 1, 1))}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F5F7]"
+            >
+              <ChevronLeft size={16} aria-hidden />
+            </button>
+            <span className="min-w-[92px] text-center text-sm font-medium tabular-nums">
+              {year}年{month + 1}月
+            </span>
+            <button
+              type="button"
+              aria-label="下个月"
+              disabled={isCurrentMonth}
+              onClick={() => setMonthCursor(new Date(year, month + 1, 1))}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F5F7] disabled:opacity-30"
+            >
+              <ChevronRight size={16} aria-hidden />
+            </button>
+          </div>
+        </div>
+        <div className="mt-2 rounded-[28px] bg-[#F5F5F7] px-4 py-4">
+          <div className="grid grid-cols-7 text-center text-[11px] text-[#AEAEB2]">
+            {["一", "二", "三", "四", "五", "六", "日"].map((d) => (
+              <span key={d} className="py-1">
+                {d}
+              </span>
+            ))}
+          </div>
+          <div className="grid grid-cols-7">
+            {Array.from({ length: firstOffset }, (_, i) => (
+              <span key={`blank-${i}`} />
+            ))}
+            {Array.from({ length: daysInMonth }, (_, i) => {
+              const day = i + 1;
+              const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+              const count = countByDate.get(dateStr) ?? 0;
+              const isToday = dateStr === todayStr;
+              return (
+                <span
+                  key={day}
+                  aria-label={
+                    count > 0
+                      ? `${month + 1}月${day}日，做了 ${count} 次`
+                      : `${month + 1}月${day}日`
+                  }
+                  className="flex flex-col items-center py-1"
+                >
+                  <span
+                    className={`flex h-9 w-9 items-center justify-center rounded-full text-[14px] tabular-nums ${
+                      count > 0
+                        ? "bg-[#1C1C1E] font-semibold text-white"
+                        : isToday
+                          ? "font-semibold text-[#1C1C1E] ring-1 ring-inset ring-[#1C1C1E]/30"
+                          : "text-[#636366]"
+                    }`}
+                  >
+                    {day}
+                  </span>
+                  <span
+                    aria-hidden
+                    className={`mt-0.5 h-1 w-1 rounded-full ${
+                      count > 1 ? "bg-[#C9A86A]" : "bg-transparent"
+                    }`}
+                  />
+                </span>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-center text-xs tabular-nums text-[#8E8E93]">
+            {monthCooks > 0
+              ? `这个月开火 ${monthCooks} 次${weeks > 0 ? ` · 已连续 ${weeks} 周开火` : ""}`
+              : "这个月还没开火，记一次就亮起来"}
+          </p>
+        </div>
+      </section>
+
+      {/* 成就徽章 */}
+      <section aria-label="成就徽章" className="mt-7">
+        <h2 className="px-1 text-[17px] font-bold tracking-tight">成就徽章</h2>
+        <div className="mt-3 grid grid-cols-3 gap-y-5 rounded-[28px] bg-[#F5F5F7] px-3 py-5">
+          {review.badges.map((badge) => {
+            const secret = badge.hidden && !badge.unlocked;
+            return (
+              <div
+                key={badge.key}
+                className="flex flex-col items-center px-1 text-center"
+                aria-label={
+                  secret
+                    ? "隐藏成就，还没解锁"
+                    : `${badge.name}，${badge.desc}，${
+                        badge.unlocked
+                          ? "已解锁"
+                          : `进度 ${badge.progress} / ${badge.goal}`
+                      }`
+                }
+              >
+                <span
+                  aria-hidden
+                  className={`flex h-14 w-14 items-center justify-center rounded-full text-[20px] font-bold ${
+                    badge.unlocked
+                      ? "bg-[#1C1C1E] text-white shadow-[0_8px_20px_rgba(0,0,0,0.18)]"
+                      : "bg-white text-[#C7C7CC]"
+                  }`}
+                >
+                  {secret ? "?" : badge.name.slice(0, 1)}
+                </span>
+                <span
+                  className={`mt-2 text-[13px] font-medium leading-tight ${
+                    badge.unlocked ? "" : "text-[#AEAEB2]"
+                  }`}
+                >
+                  {secret ? "？？？" : badge.name}
+                </span>
+                <span className="mt-0.5 text-[11px] leading-tight tabular-nums text-[#AEAEB2]">
+                  {secret
+                    ? "隐藏成就"
+                    : badge.unlocked
+                      ? "已解锁"
+                      : `${badge.progress} / ${badge.goal} · ${badge.desc}`}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 最近记录 */}
+      <section aria-label="最近做菜记录" className="mt-7">
+        <h2 className="px-1 text-[17px] font-bold tracking-tight">最近记录</h2>
+        {review.recent_logs.length === 0 ? (
+          <p className="mt-2 rounded-[28px] bg-[#F5F5F7] px-5 py-6 text-center text-sm text-[#8E8E93]">
+            还没有记录。做一道菜，点上面「记一次做菜」，经验和日历马上亮起来。
+          </p>
+        ) : (
+          <div className="mt-2 overflow-hidden rounded-[28px] bg-[#F5F5F7]">
+            {review.recent_logs.map((log, i) => {
+              const dateLabel = log.cooked_date
+                ? `${Number(log.cooked_date.slice(5, 7))}月${Number(log.cooked_date.slice(8, 10))}日${
+                    log.cooked_hour != null ? ` ${log.cooked_hour}点` : ""
+                  }`
+                : "以前做的";
+              return (
+                <div
+                  key={log.id}
+                  className={`flex items-center gap-3 px-4 py-3 ${
+                    i < review.recent_logs.length - 1
+                      ? "border-b border-black/[0.05]"
+                      : ""
+                  }`}
+                >
+                  {log.photo_url ? (
+                    <img
+                      src={log.photo_url}
+                      alt={`${log.dish_name}成品照`}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-11 w-11 shrink-0 rounded-2xl object-cover"
+                    />
+                  ) : (
+                    <span
+                      aria-hidden
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-[15px] font-semibold text-[#1C1C1E]/50"
+                    >
+                      {log.dish_name.slice(0, 1)}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={log.dish_id == null}
+                    aria-label={`查看${log.dish_name}`}
+                    onClick={() => log.dish_id != null && onOpenDish(log.dish_id)}
+                    className="min-w-0 flex-1 text-left disabled:opacity-100"
+                  >
+                    <span className="block truncate text-[15px] font-medium">
+                      {log.dish_name}
+                    </span>
+                    <span className="mt-0.5 block text-xs tabular-nums text-[#8E8E93]">
+                      {dateLabel}
+                      {log.meal ? ` · ${log.meal}` : ""}
+                      {log.from_draw ? " · 抽中的" : ""}
+                      {log.photo_url ? " · 有成品照" : ""}
+                    </span>
+                  </button>
+                  {confirmDeleteLog === log.id ? (
+                    <span className="flex shrink-0 gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={`确认删除${log.dish_name}这条记录`}
+                        disabled={deleteLog.isPending}
+                        onClick={() => deleteLog.mutate(log.id)}
+                        className="rounded-full bg-[#1C1C1E] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
+                      >
+                        删除
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="取消删除记录"
+                        onClick={() => setConfirmDeleteLog(null)}
+                        className="rounded-full bg-white px-3 py-1.5 text-xs font-medium text-[#636366]"
+                      >
+                        取消
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={`删除${log.dish_name}这条记录`}
+                      onClick={() => setConfirmDeleteLog(log.id)}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#C7C7CC] active:bg-black/[0.04]"
+                    >
+                      <Trash2 size={16} aria-hidden />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+/* 记一次做菜弹层：日期/时间/餐次/成品照/抽中标记，经验先算给人看 */
+function RecordSheet({
+  dish,
+  onClose,
+  onRecorded,
+  showError,
+}: {
+  dish: Dish;
+  onClose: () => void;
+  onRecorded: (result: RecordResult) => void;
+  showError: (e: unknown) => void;
+}) {
+  const now = new Date();
+  const [date, setDate] = useState(() => localDateStr(now));
+  const [time, setTime] = useState(
+    () =>
+      `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`,
+  );
+  const [meal, setMeal] = useState<string>(() => {
+    if (dish.meals.length === 1) return dish.meals[0] ?? "午餐";
+    const h = now.getHours();
+    return h < 10 ? "早餐" : h < 15 ? "午餐" : h < 21 ? "晚餐" : "加餐";
+  });
+  const [fromDraw, setFromDraw] = useState(() => isDrawnToday(dish.id));
+  const [photo, setPhoto] = useState<{
+    preview: string;
+    data: { dataBase64: string; mimeType: string };
+  } | null>(null);
+  const [photoError, setPhotoError] = useState("");
+
+  const expectedExp = 10 + (dish.done_count === 0 ? 20 : 0) + (photo ? 5 : 0);
+
+  const record = useMutation({
+    mutationFn: () =>
+      api.record_cook({
+        dish_id: dish.id,
+        cooked_date: date,
+        cooked_hour: Number(time.slice(0, 2)) || 0,
+        meal,
+        from_draw: fromDraw,
+        ...(photo ? { photo: photo.data } : {}),
+      }),
+    onSuccess: onRecorded,
+    onError: showError,
+  });
+
+  const onPhotoFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setPhotoError("");
+    const readAsDataUrl = (blob: Blob) =>
+      new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () =>
+          resolve(typeof reader.result === "string" ? reader.result : "");
+        reader.onerror = () => reject(new Error("read failed"));
+        reader.readAsDataURL(blob);
+      });
+    try {
+      // 压成最长边 1600 的 JPEG：大图不超限，HEIC 也能转
+      if (typeof createImageBitmap === "function") {
+        const bitmap = await createImageBitmap(file);
+        const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const ctx2d = canvas.getContext("2d");
+        if (ctx2d) {
+          ctx2d.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          const blob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, "image/jpeg", 0.85),
+          );
+          if (blob) {
+            const preview = await readAsDataUrl(blob);
+            const base64 = preview.split(",")[1] ?? "";
+            bitmap.close();
+            if (base64) {
+              setPhoto({
+                preview,
+                data: { dataBase64: base64, mimeType: "image/jpeg" },
+              });
+              return;
+            }
+          }
+        }
+        bitmap.close();
+      }
+      throw new Error("decode failed");
+    } catch {
+      setPhotoError("这张图读不了，换一张 JPG / PNG 试试");
+    }
+  };
+
+  return (
+    <div
+      className="fade-in fixed inset-0 z-50 flex items-end justify-center bg-black/35 backdrop-blur-[2px]"
+      role="dialog"
+      aria-label={`记录做过一次${dish.name}`}
+      onClick={onClose}
+    >
+      <div
+        className="sheet-up max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-[28px] bg-white px-5 pb-safe pt-3"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div aria-hidden className="mx-auto h-1 w-10 rounded-full bg-black/15" />
+        <div className="mt-4 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="truncate text-[20px] font-bold tracking-tight">
+              记一次 · {dish.name}
+            </h2>
+            <p className="mt-0.5 text-[13px] tabular-nums text-[#8E8E93]">
+              {dish.done_count === 0
+                ? "第一次做这道菜，经验翻倍"
+                : `已做过 ${dish.done_count} 次`}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="关闭记一次"
+            onClick={onClose}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F5F5F7]"
+          >
+            <X size={17} aria-hidden />
+          </button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <label className="rounded-2xl bg-[#F5F5F7] px-4 py-2.5">
+            <span className="block text-[11px] text-[#AEAEB2]">哪天做的</span>
+            <input
+              type="date"
+              aria-label="做菜日期"
+              value={date}
+              max={localDateStr(new Date())}
+              onChange={(e) => setDate(e.target.value)}
+              className="w-full bg-transparent text-[15px] font-medium tabular-nums"
+            />
+          </label>
+          <label className="rounded-2xl bg-[#F5F5F7] px-4 py-2.5">
+            <span className="block text-[11px] text-[#AEAEB2]">几点开火</span>
+            <input
+              type="time"
+              aria-label="开火时间"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              className="w-full bg-transparent text-[15px] font-medium tabular-nums"
+            />
+          </label>
+        </div>
+
+        <div
+          className="mt-3 flex rounded-full bg-[#F5F5F7] p-1"
+          role="tablist"
+          aria-label="这一顿是"
+        >
+          {["早餐", "午餐", "晚餐", "加餐"].map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={meal === m}
+              aria-label={`这一顿是${m}`}
+              onClick={() => setMeal(m)}
+              className={`flex-1 rounded-full py-2 text-sm transition ${
+                meal === m
+                  ? "bg-[#1C1C1E] font-semibold text-white"
+                  : "text-[#636366]"
+              }`}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-3 flex items-center gap-3 rounded-[24px] bg-[#F5F5F7] px-4 py-3">
+          {photo ? (
+            <>
+              <img
+                src={photo.preview}
+                alt="成品照预览"
+                className="h-14 w-14 shrink-0 rounded-2xl object-cover"
+              />
+              <span className="min-w-0 flex-1 text-sm">
+                成品照已选好
+                <span className="block text-xs tabular-nums text-[#8E8E93]">
+                  传成品照 +5 经验
+                </span>
+              </span>
+              <button
+                type="button"
+                aria-label="去掉成品照"
+                onClick={() => setPhoto(null)}
+                className="shrink-0 rounded-full bg-white px-3.5 py-2 text-sm font-medium text-[#636366]"
+              >
+                去掉
+              </button>
+            </>
+          ) : (
+            <label className="flex w-full cursor-pointer items-center gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white">
+                <Camera size={19} strokeWidth={1.8} aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1 text-sm font-medium">
+                传一张成品照
+                <span className="block text-xs font-normal tabular-nums text-[#8E8E93]">
+                  可选，传了 +5 经验
+                </span>
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                aria-label="选择成品照"
+                className="sr-only"
+                onChange={(e) => void onPhotoFile(e)}
+              />
+            </label>
+          )}
+        </div>
+        {photoError && (
+          <p className="mt-2 px-1 text-[13px] text-[#B3261E]" role="alert">
+            {photoError}
+          </p>
+        )}
+
+        <div className="mt-3 flex items-center gap-3 px-1 py-1">
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-medium">
+              这是抽一顿抽中的
+            </span>
+            <span className="mt-0.5 block text-[13px] text-[#AEAEB2]">
+              抽中又真做了，攒「天选之菜」徽章
+            </span>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={fromDraw}
+            aria-label="这是抽一顿抽中的"
+            onClick={() => setFromDraw(!fromDraw)}
+            className={`relative h-8 w-[52px] shrink-0 rounded-full transition ${
+              fromDraw ? "bg-[#1C1C1E]" : "bg-[#E5E5EA]"
+            }`}
+          >
+            <span
+              aria-hidden
+              className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-all ${
+                fromDraw ? "left-[24px]" : "left-1"
+              }`}
+            />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          aria-label={`确认记录，经验加 ${expectedExp}`}
+          disabled={record.isPending || !date}
+          onClick={() => record.mutate()}
+          className="mb-4 mt-4 w-full rounded-full bg-[#1C1C1E] py-3.5 text-[16px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-40"
+        >
+          {record.isPending ? "记录中…" : `开火完成 · +${expectedExp} 经验`}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* 从回顾页记一次：先选菜 */
+function DishPickerSheet({
+  dishes,
+  onClose,
+  onPick,
+  onAddDish,
+}: {
+  dishes: Dish[];
+  onClose: () => void;
+  onPick: (dish: Dish) => void;
+  onAddDish: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const visible = q
+    ? dishes.filter((d) => d.name.toLowerCase().includes(q))
+    : dishes;
+  return (
+    <div
+      className="fade-in fixed inset-0 z-50 flex items-end justify-center bg-black/35 backdrop-blur-[2px]"
+      role="dialog"
+      aria-label="选一道菜记一次"
+      onClick={onClose}
+    >
+      <div
+        className="sheet-up flex max-h-[86dvh] w-full max-w-xl flex-col rounded-t-[28px] bg-white px-5 pb-safe pt-3"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div aria-hidden className="mx-auto h-1 w-10 rounded-full bg-black/15" />
+        <div className="mt-4 flex items-center justify-between gap-3">
+          <h2 className="text-[20px] font-bold tracking-tight">这次做了哪道？</h2>
+          <button
+            type="button"
+            aria-label="关闭选菜"
+            onClick={onClose}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F5F5F7]"
+          >
+            <X size={17} aria-hidden />
+          </button>
+        </div>
+        <div className="mt-3 flex items-center gap-2 rounded-full bg-[#F5F5F7] px-4 py-1">
+          <Search size={16} className="shrink-0 text-[#8E8E93]" aria-hidden />
+          <input
+            aria-label="搜索菜名"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜菜名"
+            className="h-10 w-full bg-transparent text-[15px] placeholder:text-[#AEAEB2]"
+          />
+        </div>
+        <div className="mt-3 min-h-0 flex-1 overflow-y-auto pb-4">
+          {visible.length === 0 ? (
+            <div className="py-10 text-center">
+              <p className="text-sm text-[#8E8E93]">没有找到这道菜</p>
+              <button
+                type="button"
+                onClick={onAddDish}
+                className="mt-4 rounded-full bg-[#1C1C1E] px-5 py-2.5 text-sm font-medium text-white"
+              >
+                添加这道菜
+              </button>
+            </div>
+          ) : (
+            visible.map((dish) => (
+              <button
+                key={dish.id}
+                type="button"
+                aria-label={`记一次${dish.name}`}
+                onClick={() => onPick(dish)}
+                className="flex w-full items-center gap-3 rounded-2xl px-2 py-2.5 text-left active:bg-black/[0.03]"
+              >
+                <CoverThumb dish={dish} size={44} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] font-medium">
+                    {dish.name}
+                  </span>
+                  <span className="mt-0.5 block text-xs tabular-nums text-[#8E8E93]">
+                    {dish.done_count === 0
+                      ? "还没做过 · 首次 +30 经验"
+                      : `做过 ${dish.done_count} 次`}
+                  </span>
+                </span>
+                <Plus size={18} className="shrink-0 text-[#8E8E93]" aria-hidden />
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* 升级瞬间：抽一顿同款卡背翻到新等级 */
+function LevelUpOverlay({
+  result,
+  onClose,
+}: {
+  result: RecordResult;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="fade-in fixed inset-0 z-[80] flex flex-col items-center justify-center bg-black/45 px-8 backdrop-blur-[3px]"
+      role="dialog"
+      aria-label={`升级啦，${result.level_title}`}
+      onClick={onClose}
+    >
+      <div className="draw-scene w-[min(300px,78vw)]">
+        <div className="level-flip-inner relative aspect-[20/29]">
+          <div className="draw-face absolute inset-0 rounded-[32px]">
+            <DrawCardBack />
+          </div>
+          <div className="draw-face draw-face-front absolute inset-0 rounded-[32px] bg-white p-3 shadow-[0_18px_44px_rgba(0,0,0,0.18)]">
+            <div className="relative flex h-full w-full flex-col items-center overflow-hidden rounded-[24px] border border-[#C9A86A]/60 px-6 pb-6 pt-8"
+              style={{
+                background:
+                  "linear-gradient(165deg,#CDEEE4 0%,#DCD2F5 42%,#F3D9E8 72%,#FDEBD9 100%)",
+              }}
+            >
+              <div aria-hidden className="draw-aurora pointer-events-none absolute inset-0 opacity-80" />
+              <Trophy
+                size={30}
+                strokeWidth={1.4}
+                className="relative text-[#B08D4F]"
+                aria-hidden
+              />
+              <p className="relative mt-4 text-[15px] font-medium tracking-[0.3em] text-[#5C6B62]">
+                升级啦
+              </p>
+              <p className="relative mt-2 text-[44px] font-bold leading-none tabular-nums text-[#2E3B33]">
+                Lv{result.level}
+              </p>
+              <p className="relative mt-3 text-[26px] font-bold tracking-wide text-[#2E3B33]">
+                {result.level_title}
+              </p>
+              <p className="relative mt-2 text-sm tabular-nums text-[#5C6B62]">
+                本次 +{result.gained_exp} 经验 · 累计 {result.exp}
+              </p>
+              {result.newly_unlocked.length > 0 && (
+                <p className="relative mt-3 rounded-full bg-white/60 px-4 py-1.5 text-[13px] font-medium text-[#2E3B33]">
+                  解锁徽章「{result.newly_unlocked.join("」「")}」
+                </p>
+              )}
+              <p className="relative mt-auto text-[13px] font-medium tracking-[0.42em] text-[#B08D4F]">
+                MENU
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <button
+        type="button"
+        aria-label="收下新等级"
+        onClick={onClose}
+        className="mt-7 rounded-full bg-white px-8 py-3 text-[16px] font-semibold text-[#1C1C1E] shadow-[0_10px_28px_rgba(0,0,0,0.20)] transition active:scale-95"
+      >
+        太好了
+      </button>
+    </div>
   );
 }
 
@@ -1863,7 +5573,7 @@ function DrawView({
 
   const chips: { label: string; active: boolean; onClick: () => void }[] = [
     {
-      label: `全部 ${dishes.length}`,
+      label: `全部 ${onlyWant ? dishes.filter((d) => d.status === "want").length : dishes.length}`,
       active: meal === "all",
       onClick: () => changeFilter("all", onlyWant),
     },
@@ -2078,7 +5788,11 @@ function DrawView({
                 type="button"
                 aria-label={`就它了，查看${frontDish.name}的做法`}
                 disabled={flipping}
-                onClick={() => onOpenDish(frontDish.id)}
+                onClick={() => {
+                  // 标记抽中：之后记这道菜自动算「天选之菜」
+                  saveDrawnMark(frontDish.id);
+                  onOpenDish(frontDish.id);
+                }}
                 className="flex-1 rounded-full bg-[#1C1C1E] py-3 text-[16px] font-semibold text-white transition active:scale-[0.98] disabled:opacity-60"
               >
                 就它了
@@ -2235,6 +5949,7 @@ function CategoriesView({
   invalidate,
   showError,
   setNotice,
+  embedded = false,
 }: {
   categories: Category[];
   dishes: Dish[];
@@ -2242,8 +5957,10 @@ function CategoriesView({
   invalidate: () => void;
   showError: (e: unknown) => void;
   setNotice: (s: string) => void;
+  // 嵌进厨房管理时：不显示自己的标题，直接是管理态
+  embedded?: boolean;
 }) {
-  const [managing, setManaging] = useState(false);
+  const [managing, setManaging] = useState(embedded);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
   const [addingDim, setAddingDim] = useState<Dimension | null>(null);
@@ -2282,7 +5999,8 @@ function CategoriesView({
 
   return (
     <>
-      <header className="flex items-end justify-between pt-6">
+      {!embedded && (
+      <header className="flex items-end justify-between pt-4">
         <div>
           <h1 className="text-[34px] font-bold leading-tight tracking-tight">分类</h1>
           <p className="mt-1 text-sm text-[#8E8E93]">按餐次、类型、主食材翻菜</p>
@@ -2295,25 +6013,59 @@ function CategoriesView({
             setAddingDim(null);
             setConfirmDeleteId(null);
           }}
-          className="rounded-full bg-[#F5F5F7] px-4 py-2 text-sm font-medium"
+          className="rounded-full bg-white/80 px-4 py-2 text-sm font-medium backdrop-blur"
         >
           {managing ? "完成" : "管理"}
         </button>
       </header>
+      )}
 
       {DIMENSIONS.map((dim) => {
         const cats = categories.filter((c) => c.dimension === dim.key);
         return (
-          <section key={dim.key} className="mt-7" aria-label={`${dim.label}分类`}>
-            <h2
-              className={
-                dim.key === "meal"
-                  ? "px-1 text-[15px] font-semibold text-[#1C1C1E]"
-                  : "px-1 text-[13px] font-medium text-[#8E8E93]"
-              }
-            >
+          <section
+            key={dim.key}
+            className={managing ? "mt-7" : "mt-4"}
+            aria-label={`${dim.label}分类`}
+          >
+            <h2 className="px-0.5 text-[13px] font-medium text-[#8E8E93]">
               {dim.label}
             </h2>
+            {!managing ? (
+              /* 浏览态：两列小卡一屏看完，名称左、道数右，0 道变淡 */
+              <div className="mt-1.5 grid grid-cols-2 gap-2">
+                {cats.map((cat) => {
+                  const count = countFor(dim.key, cat.name);
+                  const empty = count === 0;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      aria-label={`查看${dim.label}「${cat.name}」的菜`}
+                      onClick={() => onPick(dim.key, cat.name)}
+                      className={`flex h-[44px] items-center justify-between rounded-[18px] px-4 text-left active:opacity-70 ${
+                        empty ? "bg-[#FAFAFA]" : "bg-[#F5F5F7]"
+                      }`}
+                    >
+                      <span
+                        className={`truncate text-[15px] ${
+                          empty ? "text-[#AEAEB2]" : "text-[#1C1C1E]"
+                        }`}
+                      >
+                        {cat.name}
+                      </span>
+                      <span
+                        className={`shrink-0 pl-2 text-[13px] tabular-nums ${
+                          empty ? "text-[#C7C7CC]" : "text-[#8E8E93]"
+                        }`}
+                      >
+                        {count} 道
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
             <div className="mt-2 overflow-hidden rounded-[28px] bg-[#F5F5F7]">
               {cats.map((cat, i) => (
                 <div
@@ -2412,7 +6164,7 @@ function CategoriesView({
                           <>
                             <button
                               type="button"
-                              aria-label={`给分类${cat.name}改名`}
+                              aria-label={`改名：${cat.name}`}
                               onClick={() => {
                                 setEditingId(cat.id);
                                 setEditName(cat.name);
@@ -2489,12 +6241,15 @@ function CategoriesView({
                   </button>
                 ))}
             </div>
+            )}
           </section>
         );
       })}
-      <p className="mt-6 px-1 text-xs leading-relaxed text-[#AEAEB2]">
-        一道菜可以同时属于多个维度。删除分类只会去掉标记，菜本身不会删。
-      </p>
+      {managing && (
+        <p className="mt-6 px-1 text-xs leading-relaxed text-[#AEAEB2]">
+          一道菜可以同时属于多个维度。删除分类只会去掉标记，菜本身不会删。
+        </p>
+      )}
     </>
   );
 }
@@ -2618,6 +6373,7 @@ function DetailView({
   dish,
   onClose,
   onEdit,
+  onRecord,
   invalidate,
   showError,
   setNotice,
@@ -2626,6 +6382,7 @@ function DetailView({
   dish: Dish;
   onClose: () => void;
   onEdit: () => void;
+  onRecord: () => void;
   invalidate: () => void;
   showError: (e: unknown) => void;
   setNotice: (s: string) => void;
@@ -2635,11 +6392,6 @@ function DetailView({
   const [lightbox, setLightbox] = useState<number | null>(null);
   const update = useMutation({
     mutationFn: (args: Parameters<typeof api.update_dish>[0]) => api.update_dish(args),
-    onSuccess: invalidate,
-    onError: showError,
-  });
-  const recordDone = useMutation({
-    mutationFn: () => api.record_done({ id: dish.id }),
     onSuccess: invalidate,
     onError: showError,
   });
@@ -2684,20 +6436,18 @@ function DetailView({
           </button>
         </div>
 
-        {dish.video_url && <DishVideo dish={dish} />}
-        {/* 多图小红书式左滑轮播一页一张；单图全宽原图比例，不裁切；点开看大图 */}
-        {dish.image_urls.length > 1 ? (
-          <div className={dish.video_url ? "mt-3" : ""}>
-            <DishImageCarousel dish={dish} onOpen={setLightbox} />
-          </div>
+        {/* 有原视频的菜详情只放视频，不再显示图片（封面只用于列表/抽卡）；
+            无视频才显示图片：多图小红书式左滑轮播一页一张，单图全宽原图比例不裁切，点开看大图 */}
+        {dish.video_url ? (
+          <DishVideo dish={dish} />
+        ) : dish.image_urls.length > 1 ? (
+          <DishImageCarousel dish={dish} onOpen={setLightbox} />
         ) : dish.image_urls.length === 1 ? (
           <button
             type="button"
             aria-label={`查看${dish.name}大图`}
             onClick={() => setLightbox(0)}
-            className={`block w-full overflow-hidden rounded-[28px] bg-[#F5F5F7] p-0 ${
-              dish.video_url ? "mt-3" : ""
-            }`}
+            className="block w-full overflow-hidden rounded-[28px] bg-[#F5F5F7] p-0"
           >
             <img
               src={dish.image_urls[0]}
@@ -2708,15 +6458,13 @@ function DetailView({
             />
           </button>
         ) : (
-          !dish.video_url && (
-            <div
-              aria-hidden
-              className="flex h-44 w-full items-center justify-center rounded-[28px] text-6xl font-bold text-[#1C1C1E]/40"
-              style={{ background: `linear-gradient(135deg, ${a}, ${b})` }}
-            >
-              {dish.name.slice(0, 1)}
-            </div>
-          )
+          <div
+            aria-hidden
+            className="flex h-44 w-full items-center justify-center rounded-[28px] text-6xl font-bold text-[#1C1C1E]/40"
+            style={{ background: `linear-gradient(135deg, ${a}, ${b})` }}
+          >
+            {dish.name.slice(0, 1)}
+          </div>
         )}
 
         <h2 className="mt-5 text-[26px] font-bold leading-snug tracking-tight">{dish.name}</h2>
@@ -2775,16 +6523,18 @@ function DetailView({
         <div className="mt-3 flex items-center justify-between rounded-[28px] bg-[#F5F5F7] px-4 py-3.5">
           <div>
             <p className="text-[15px] font-medium">做过几次</p>
-            <p className="text-xs tabular-nums text-[#8E8E93]">已记录 {dish.done_count} 次</p>
+            <p className="text-xs tabular-nums text-[#8E8E93]">
+              已记录 {dish.done_count} 次
+              {dish.done_count === 0 ? " · 首次做 +30 经验" : " · 记一次 +10 经验"}
+            </p>
           </div>
           <button
             type="button"
             aria-label="记录做过一次"
-            disabled={recordDone.isPending}
-            onClick={() => recordDone.mutate()}
-            className="rounded-full bg-[#1C1C1E] px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
+            onClick={onRecord}
+            className="rounded-full bg-[#1C1C1E] px-4 py-2 text-sm font-medium text-white active:scale-95"
           >
-            做过一次 +1
+            记一次
           </button>
         </div>
 
@@ -2889,7 +6639,7 @@ function DetailView({
       </div>
 
       {/* 大图：全图不裁切，左右翻页，点背景或关闭退出 */}
-      {lightbox != null && dish.image_urls[lightbox] && (
+      {!dish.video_url && lightbox != null && dish.image_urls[lightbox] && (
         <div
           role="dialog"
           aria-label={`${dish.name}大图`}
