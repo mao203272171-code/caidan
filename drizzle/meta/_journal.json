@@ -64,6 +64,13 @@
       "when": 1798627240724,
       "tag": "0009_add_menus_switch",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798644910952,
+      "tag": "0010_add_import_jobs_queue",
+      "breakpoints": true
     }
   ]
 }

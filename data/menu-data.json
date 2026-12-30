@@ -1,5 +1,5 @@
 {
-  "exported_at": "2026-12-30T23:07:55+08:00",
+  "exported_at": "2026-12-30T23:33:00+08:00",
   "app": "菜单 cai-dan",
   "menus": [
     {
@@ -12,7 +12,7 @@
       "id": 2,
       "name": "减脂菜单",
       "sort": 1,
-      "dish_count": 3
+      "dish_count": 12
     }
   ],
   "dishes": [
@@ -889,6 +889,355 @@
         "data/media/images/生菜鸡蛋拌饭.jpg"
       ],
       "media_cover": "data/media/images/生菜鸡蛋拌饭.jpg"
+    },
+    {
+      "id": 23,
+      "menu_id": 2,
+      "name": "萝卜牛肉粉丝汤",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/5PAaQbriar",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "汤羹",
+      "tags": [],
+      "main_ingredient": "牛肉",
+      "ingredients": "白萝卜 200克\n粉丝（干）1捆\n牛肉 100克\n姜 5克\n食盐 2克\n胡椒粉 0.5克\n生抽 3毫升\n水 500毫升\n总热量约349大卡（原文标注）",
+      "steps": "1. 牛肉加盐小半勺1g、胡椒粉小半勺0.5g、生抽小半勺3ml，抓匀腌制10分钟\n2. 白萝卜和姜加水大火煮开后开盖\n3. 下粉丝\n4. 下腌好的牛肉\n5. 最后来点盐和葱花",
+      "note": "作者：顾的厨房。原标题《奶茶都可以戒掉，但这锅汤我是真戒不掉》，视频23秒已保存。",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "cover_url": "./blobs/Y292ZXJzLzE3OTg2NDMyNjMyNzktNjdueWZ2MWMuanBlZw",
+      "image_urls": [
+        "./blobs/Y292ZXJzLzE3OTg2NDMyNjMyNzktNjdueWZ2MWMuanBlZw"
+      ],
+      "image_blob_keys": [
+        "covers/1798643263279-67nyfv1c.jpeg"
+      ],
+      "video_url": "./blobs/dmlkZW9zLzE3OTg2NDMyNjM4OTItN3R4eTdhbmoubXA0",
+      "video_mime_type": "video/mp4",
+      "video_size": 4494260,
+      "created_at": "2026-12-30T15:07:44.087Z",
+      "updated_at": "2026-12-30T15:07:44.087Z",
+      "cover_blob_key": "covers/1798643263279-67nyfv1c.jpeg",
+      "video_blob_key": "videos/1798643263892-7txy7anj.mp4",
+      "media_video": "data/media/videos/萝卜牛肉粉丝汤.mp4",
+      "media_images": [
+        "data/media/images/萝卜牛肉粉丝汤.jpg"
+      ],
+      "media_cover": "data/media/images/萝卜牛肉粉丝汤.jpg"
+    },
+    {
+      "id": 24,
+      "menu_id": 2,
+      "name": "大卡玉米西兰花鸡腿肉拌饭，谁还没吃过",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/11h9WcFK3Zg",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "主食",
+      "tags": [
+        "家常"
+      ],
+      "main_ingredient": "鸡肉",
+      "ingredients": "",
+      "steps": "",
+      "note": "",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "cover_url": null,
+      "image_urls": [],
+      "image_blob_keys": [],
+      "video_url": null,
+      "video_mime_type": null,
+      "video_size": null,
+      "created_at": "2026-12-30T15:11:20.600Z",
+      "updated_at": "2026-12-30T15:11:20.600Z",
+      "cover_blob_key": null,
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [],
+      "media_cover": null
+    },
+    {
+      "id": 25,
+      "menu_id": 2,
+      "name": "菌菇三鲜汤",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/1KJv0OhE4v1",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "汤羹",
+      "tags": [],
+      "main_ingredient": "鸡蛋",
+      "ingredients": "鸡蛋、香菇、豆腐、火腿肠、生菜（用量原文未标）\n胡椒粉少许",
+      "steps": "1. 鸡蛋不用搅拌，全程最小火煎成整块\n2. 加水煮，汤色奶白\n3. 先加香菇煮3分钟\n4. 加豆腐、火腿肠再煮2分钟\n5. 加胡椒粉调味，放生菜烫熟",
+      "note": "作者：牛牛吃个牛。原标题《天冷来一碗！巨鲜巨好喝！一周八次都喝不腻》，视频50秒已保存。",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "cover_url": "./blobs/Y292ZXJzLzE3OTg2NDM1MTc0OTUtNDdkYjBpZm4uanBlZw",
+      "image_urls": [
+        "./blobs/Y292ZXJzLzE3OTg2NDM1MTc0OTUtNDdkYjBpZm4uanBlZw"
+      ],
+      "image_blob_keys": [
+        "covers/1798643517495-47db0ifn.jpeg"
+      ],
+      "video_url": "./blobs/dmlkZW9zLzE3OTg2NDM1MTc4MzQtNjBvMmd2amQubXA0",
+      "video_mime_type": "video/mp4",
+      "video_size": 7888860,
+      "created_at": "2026-12-30T15:11:57.984Z",
+      "updated_at": "2026-12-30T15:11:57.984Z",
+      "cover_blob_key": "covers/1798643517495-47db0ifn.jpeg",
+      "video_blob_key": "videos/1798643517834-60o2gvjd.mp4",
+      "media_video": "data/media/videos/菌菇三鲜汤.mp4",
+      "media_images": [
+        "data/media/images/菌菇三鲜汤.jpg"
+      ],
+      "media_cover": "data/media/images/菌菇三鲜汤.jpg"
+    },
+    {
+      "id": 26,
+      "menu_id": 2,
+      "name": "生菜牛肉蛋炒饭",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/53m7awSQ3qF",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "主食",
+      "tags": [],
+      "main_ingredient": "牛肉",
+      "ingredients": "生菜、牛肉、鸡蛋、米饭熟重100–120克（其余用量原文未标）\n每种约400大卡（原文标注）",
+      "steps": "低卡炒饭搭配：碳水+蛋白质+维生素。详细做法见原视频（四种炒饭合集）。",
+      "note": "作者：夏面条er。四种低卡炒饭合集第1种，合集视频70秒已保存。",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "cover_url": "./blobs/Y292ZXJzLzE3OTg2NDM1MjM1MjQtejVreGI2MHguanBlZw",
+      "image_urls": [
+        "./blobs/Y292ZXJzLzE3OTg2NDM1MjM1MjQtejVreGI2MHguanBlZw"
+      ],
+      "image_blob_keys": [
+        "covers/1798643523524-z5kxb60x.jpeg"
+      ],
+      "video_url": "./blobs/dmlkZW9zLzE3OTg2NDM1MjM4MzEtaHZjdjM3Z3YubXA0",
+      "video_mime_type": "video/mp4",
+      "video_size": 7639865,
+      "created_at": "2026-12-30T15:12:03.914Z",
+      "updated_at": "2026-12-30T15:12:03.914Z",
+      "cover_blob_key": "covers/1798643523524-z5kxb60x.jpeg",
+      "video_blob_key": "videos/1798643523831-hvcv37gv.mp4",
+      "media_video": "data/media/videos/四种低卡炒饭.mp4",
+      "media_images": [
+        "data/media/images/生菜牛肉蛋炒饭.jpg"
+      ],
+      "media_cover": "data/media/images/生菜牛肉蛋炒饭.jpg"
+    },
+    {
+      "id": 27,
+      "menu_id": 2,
+      "name": "虾仁菜多多蛋炒饭",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/53m7awSQ3qF",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "主食",
+      "tags": [],
+      "main_ingredient": "鱼虾",
+      "ingredients": "虾仁、蔬菜、鸡蛋、米饭熟重100–120克（其余用量原文未标）\n每种约400大卡（原文标注）",
+      "steps": "低卡炒饭搭配：碳水+蛋白质+维生素。详细做法见原视频（四种炒饭合集）。",
+      "note": "作者：夏面条er。四种低卡炒饭合集第2种，合集视频70秒已保存。",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "cover_url": "./blobs/Y292ZXJzLzE3OTg2NDM1MjcyODUtcGVteWs2NzMuanBlZw",
+      "image_urls": [
+        "./blobs/Y292ZXJzLzE3OTg2NDM1MjcyODUtcGVteWs2NzMuanBlZw"
+      ],
+      "image_blob_keys": [
+        "covers/1798643527285-pemyk673.jpeg"
+      ],
+      "video_url": "./blobs/dmlkZW9zLzE3OTg2NDM1Mjc1OTgteWw5ZDVtZjUubXA0",
+      "video_mime_type": "video/mp4",
+      "video_size": 7639865,
+      "created_at": "2026-12-30T15:12:07.705Z",
+      "updated_at": "2026-12-30T15:12:07.705Z",
+      "cover_blob_key": "covers/1798643527285-pemyk673.jpeg",
+      "video_blob_key": "videos/1798643527598-yl9d5mf5.mp4",
+      "media_video": "data/media/videos/四种低卡炒饭.mp4",
+      "media_images": [
+        "data/media/images/虾仁菜多多蛋炒饭.jpg"
+      ],
+      "media_cover": "data/media/images/虾仁菜多多蛋炒饭.jpg"
+    },
+    {
+      "id": 28,
+      "menu_id": 2,
+      "name": "酸黄瓜牛肉炒饭",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/53m7awSQ3qF",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "主食",
+      "tags": [],
+      "main_ingredient": "牛肉",
+      "ingredients": "酸黄瓜、牛肉、鸡蛋、胡萝卜、米饭熟重100–120克（其余用量原文未标）\n每种约400大卡（原文标注）",
+      "steps": "低卡炒饭搭配：碳水+蛋白质+维生素。详细做法见原视频（四种炒饭合集）。",
+      "note": "作者：夏面条er。四种低卡炒饭合集第3种，合集视频70秒已保存。",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "cover_url": "./blobs/Y292ZXJzLzE3OTg2NDM1MzE0MTQtbXB1dTh1anMuanBlZw",
+      "image_urls": [
+        "./blobs/Y292ZXJzLzE3OTg2NDM1MzE0MTQtbXB1dTh1anMuanBlZw"
+      ],
+      "image_blob_keys": [
+        "covers/1798643531414-mpuu8ujs.jpeg"
+      ],
+      "video_url": "./blobs/dmlkZW9zLzE3OTg2NDM1MzE2ODUtemx4YXdmbjgubXA0",
+      "video_mime_type": "video/mp4",
+      "video_size": 7639865,
+      "created_at": "2026-12-30T15:12:11.985Z",
+      "updated_at": "2026-12-30T15:12:11.985Z",
+      "cover_blob_key": "covers/1798643531414-mpuu8ujs.jpeg",
+      "video_blob_key": "videos/1798643531685-zlxawfn8.mp4",
+      "media_video": "data/media/videos/四种低卡炒饭.mp4",
+      "media_images": [
+        "data/media/images/酸黄瓜牛肉炒饭.jpg"
+      ],
+      "media_cover": "data/media/images/酸黄瓜牛肉炒饭.jpg"
+    },
+    {
+      "id": 29,
+      "menu_id": 2,
+      "name": "彩椒牛肉蛋炒饭",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/53m7awSQ3qF",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "主食",
+      "tags": [],
+      "main_ingredient": "牛肉",
+      "ingredients": "彩椒、牛肉、鸡蛋、米饭熟重100–120克（其余用量原文未标）\n热量430大卡（视频字幕标注）",
+      "steps": "低卡炒饭搭配：碳水+蛋白质+维生素。详细做法见原视频（四种炒饭合集）。",
+      "note": "作者：夏面条er。四种低卡炒饭合集第4种，合集视频70秒已保存。",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "cover_url": "./blobs/Y292ZXJzLzE3OTg2NDM1MzQ4NzktaWJ4cW9lam0uanBlZw",
+      "image_urls": [
+        "./blobs/Y292ZXJzLzE3OTg2NDM1MzQ4NzktaWJ4cW9lam0uanBlZw"
+      ],
+      "image_blob_keys": [
+        "covers/1798643534879-ibxqoejm.jpeg"
+      ],
+      "video_url": "./blobs/dmlkZW9zLzE3OTg2NDM1MzUwOTktaWVrczY0MGYubXA0",
+      "video_mime_type": "video/mp4",
+      "video_size": 7639865,
+      "created_at": "2026-12-30T15:12:15.284Z",
+      "updated_at": "2026-12-30T15:12:15.284Z",
+      "cover_blob_key": "covers/1798643534879-ibxqoejm.jpeg",
+      "video_blob_key": "videos/1798643535099-ieks640f.mp4",
+      "media_video": "data/media/videos/四种低卡炒饭.mp4",
+      "media_images": [
+        "data/media/images/彩椒牛肉蛋炒饭.jpg"
+      ],
+      "media_cover": "data/media/images/彩椒牛肉蛋炒饭.jpg"
+    },
+    {
+      "id": 30,
+      "menu_id": 2,
+      "name": "七道低卡掉秤汤",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/9yIY1fVNKUt",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "汤羹",
+      "tags": [],
+      "main_ingredient": "其他",
+      "ingredients": "合集含番茄豆皮金针菇汤、菌菇虾仁汤、豆腐鸡蛋汤、低卡豆腐三鲜汤、冬瓜鸡肉丸子汤等（用量原文未标）",
+      "steps": "视频含七道低卡汤完整做法，照视频逐道做。",
+      "note": "作者：布布低卡食记。一周不重复七道低卡掉秤汤，视频208秒已保存。",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "cover_url": "./blobs/Y292ZXJzLzE3OTg2NDM3MzAwOTYtcThwZjl6d2QuanBlZw",
+      "image_urls": [
+        "./blobs/Y292ZXJzLzE3OTg2NDM3MzAwOTYtcThwZjl6d2QuanBlZw"
+      ],
+      "image_blob_keys": [
+        "covers/1798643730096-q8pf9zwd.jpeg"
+      ],
+      "video_url": "./blobs/dmlkZW9zLzE3OTg2NDM3MzAxNjkteGZ5dGhkdmoubXA0",
+      "video_mime_type": "video/mp4",
+      "video_size": 8223911,
+      "created_at": "2026-12-30T15:15:30.208Z",
+      "updated_at": "2026-12-30T15:15:30.208Z",
+      "cover_blob_key": "covers/1798643730096-q8pf9zwd.jpeg",
+      "video_blob_key": "videos/1798643730169-xfythdvj.mp4",
+      "media_video": "data/media/videos/七道低卡掉秤汤.mp4",
+      "media_images": [
+        "data/media/images/七道低卡掉秤汤.jpg"
+      ],
+      "media_cover": "data/media/images/七道低卡掉秤汤.jpg"
+    },
+    {
+      "id": 31,
+      "menu_id": 2,
+      "name": "在中国科普健康饮食难度堪比支教",
+      "source": "douyin",
+      "url": "https://v.douyin.com/bxeyceKWwO4/",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "炒菜",
+      "tags": [
+        "家常"
+      ],
+      "main_ingredient": "其他",
+      "ingredients": "",
+      "steps": "",
+      "note": "作者：香菜姐姐\n在中国科普健康饮食难度堪比支教",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "cover_url": "./blobs/Y292ZXJzLzE3OTg2NDQ3MDI0MTMtYzN0ZXdxN3oud2VicA",
+      "image_urls": [
+        "./blobs/Y292ZXJzLzE3OTg2NDQ3MDI0MTMtYzN0ZXdxN3oud2VicA"
+      ],
+      "image_blob_keys": [
+        "covers/1798644702413-c3tewq7z.webp"
+      ],
+      "video_url": "./blobs/dmlkZW9zLzE3OTg2NDQ3MDkxNzMtaGxqd2dmdHQubXA0",
+      "video_mime_type": "video/mp4",
+      "video_size": 7903804,
+      "created_at": "2026-12-30T15:31:49.206Z",
+      "updated_at": "2026-12-30T15:31:49.206Z",
+      "cover_blob_key": "covers/1798644702413-c3tewq7z.webp",
+      "video_blob_key": "videos/1798644709173-hljwgftt.mp4",
+      "media_video": "data/media/videos/在中国科普健康饮食难度堪比支教.mp4",
+      "media_images": [
+        "data/media/images/在中国科普健康饮食难度堪比支教.jpg"
+      ],
+      "media_cover": "data/media/images/在中国科普健康饮食难度堪比支教.jpg"
     }
   ],
   "categories": [
@@ -1173,10 +1522,6 @@
     }
   ],
   "extra_media": [
-    "data/media/extra/videos/七道低卡掉秤汤-ios.mp4",
-    "data/media/extra/videos/四种低卡炒饭-ios.mp4",
-    "data/media/extra/videos/菌菇三鲜汤-ios.mp4",
-    "data/media/extra/videos/萝卜牛肉粉丝汤-ios.mp4",
     "data/media/extra/images/jianzhi-16/01.jpg",
     "data/media/extra/images/jianzhi-16/02.jpg",
     "data/media/extra/images/jianzhi-16/03.jpg",
@@ -1185,21 +1530,14 @@
     "data/media/extra/images/jianzhi-16/06.jpg",
     "data/media/extra/images/jianzhi-16/07.jpg",
     "data/media/extra/images/jianzhi-16/08.jpg",
-    "data/media/extra/images/jianzhi-16/09.jpg",
-    "data/media/extra/images/七道低卡掉秤汤封面.jpg",
-    "data/media/extra/images/彩椒牛肉蛋炒饭封面.jpg",
-    "data/media/extra/images/生菜牛肉蛋炒饭封面.jpg",
-    "data/media/extra/images/菌菇三鲜汤封面.jpg",
-    "data/media/extra/images/萝卜牛肉粉丝汤封面.jpg",
-    "data/media/extra/images/虾仁菜多多蛋炒饭封面.jpg",
-    "data/media/extra/images/酸黄瓜牛肉炒饭封面.jpg"
+    "data/media/extra/images/jianzhi-16/09.jpg"
   ],
   "counts": {
     "menus": 2,
-    "dishes": 22,
+    "dishes": 31,
     "categories": 25,
     "cook_logs": 2,
-    "media_files": 49,
-    "media_bytes": 64656792
+    "media_files": 51,
+    "media_bytes": 67151960
   }
 }

@@ -176,6 +176,33 @@ export const kitchenIngredients = sqliteTable("kitchen_ingredients", {
     .$defaultFn(() => new Date()),
 });
 
+// 后台识别队列：粘贴链接先入队立刻返回，服务端后台打开链接、
+// 下载原视频/封面、提取食材做法，完成后菜品落库、任务标 done。
+// failed 的任务留在首页占位卡上可重试/删除；done 的不再显示。
+export const importJobs = sqliteTable("import_jobs", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  menuId: integer("menu_id").notNull().default(1),
+  rawText: text("raw_text").notNull(),
+  shareUrl: text("share_url").notNull(),
+  source: text("source", { enum: ["douyin", "xiaohongshu", "other"] })
+    .notNull()
+    .default("other"),
+  // 占位卡上先显示的名字（分享文案里猜的，识别完以正式菜名为准）
+  previewName: text("preview_name").notNull().default(""),
+  status: text("status", { enum: ["pending", "running", "done", "failed"] })
+    .notNull()
+    .default("pending"),
+  error: text("error").notNull().default(""),
+  dishId: integer("dish_id"),
+  attempts: integer("attempts").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 export const meta = sqliteTable("meta", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),

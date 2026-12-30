@@ -4,10 +4,14 @@
 - 按 drizzle/ 迁移建库（默认 data/app.db，与 standalone 一致）
 - 导入 data/menu-data.json：菜单/分类/菜品/做菜记录/一周菜单/
   买菜清单/家人/反馈/常用食材，保留原 id
-- 媒体从 data/media/ 复制到 data/blobs/<原 blob key>，
-  standalone 服务端按 key 提供 /blobs/ 播放与图片
+- 媒体入库形式为 base64 分片文本 data/media-b64/（每文件一个子目录
+  part-000.b64.txt…，清单 data/media-manifest.json 含大小与 sha256）；
+  恢复时先拼回 data/media/ 并逐文件校验 sha256，再复制到
+  data/blobs/<原 blob key>，standalone 按 key 提供 /blobs/ 播放与图片。
+  本地已有 data/media/ 原文件时直接用、同样校验。
 已有 data/app.db 时默认拒绝覆盖，加 --force 才重建。
 """
+import base64
 import hashlib
 import json
 import pathlib
@@ -35,6 +39,27 @@ def main():
     if DB.exists():
         DB.unlink()
     data = json.loads((DATA / "menu-data.json").read_text())
+    # base64 分片拼回媒体并校验 sha256
+    manifest_path = DATA / "media-manifest.json"
+    restored = 0
+    if manifest_path.exists():
+        manifest = json.loads(manifest_path.read_text())
+        for entry in manifest.get("files", []):
+            dest = ROOT / entry["path"]
+            if dest.exists() and hashlib.sha256(dest.read_bytes()).hexdigest() == entry["sha256"]:
+                continue
+            parts = entry.get("b64_parts") or []
+            if not parts:
+                print(f"警告：{entry['path']} 无分片，跳过")
+                continue
+            raw = b"".join(base64.b64decode((ROOT / p).read_text().strip()) for p in parts)
+            if len(raw) != entry["bytes"] or hashlib.sha256(raw).hexdigest() != entry["sha256"]:
+                print(f"错误：{entry['path']} 分片拼回校验失败")
+                return 1
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(raw)
+            restored += 1
+        print(f"媒体分片拼回 {restored} 个文件，sha256 校验通过")
     con = sqlite3.connect(DB)
     for sql in sorted((ROOT / "drizzle").glob("*.sql")):
         con.executescript(sql.read_text().replace("--> statement-breakpoint", ";"))
