@@ -24,11 +24,12 @@ bun run start
 
 仓库 `data/` 带主人全部菜单数据：`menu-data.json`（菜单/分类/菜品/
 做菜记录/一周菜单/买菜清单/家人/反馈/常用食材）、`dishes.md` 可读版、
-`media/` 视频与图片、`media-manifest.json` 清单（大小+sha256）。
+`media-b64/` 视频与图片的 base64 分片文本（每文件一个子目录，
+`part-000.b64.txt`…）、`media-manifest.json` 清单（大小+sha256+分片表）。
 克隆后先恢复再启动：
 
 ```bash
-python3 data/restore.py          # 建 data/app.db 并把媒体放进 data/blobs/
+python3 data/restore.py          # 分片拼回媒体校验 sha256，建 data/app.db 并把媒体放进 data/blobs/
 cd standalone && bun install --frozen-lockfile && bun run start
 ```
 
@@ -55,8 +56,9 @@ docker compose up -d --build
 - `standalone/` 独立运行层（本地 / Docker 共用，含 SDK 兼容垫片）
 - `bun.lock` / `standalone/bun.lock` 依赖锁定
 
-主人菜单数据与媒体按主人要求入库（`data/menu-data.json`、`data/media/`），
-克隆即可复刻应用+数据。运行数据库 `data/app.db`、blob 副本 `data/blobs/`、
+主人菜单数据与媒体按主人要求入库（`data/menu-data.json`、
+`data/media-b64/` base64 分片），克隆即可复刻应用+数据。
+运行数据库 `data/app.db`、blob 副本 `data/blobs/`、拼回的 `data/media/`、
 密钥、`node_modules`、构建产物不入库。应用图标 `icon.webp` 为二进制
 文件未入库（不影响运行）。
 
