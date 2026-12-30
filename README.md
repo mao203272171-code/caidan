@@ -20,6 +20,22 @@ bun run start
 （默认 `data/app.db`）并写入默认分类（餐次/类型/主食材），
 菜品为空，自己添加。健康检查：`/healthz`。
 
+## 恢复主人数据（菜单 + 视频图片）
+
+仓库 `data/` 带主人全部菜单数据：`menu-data.json`（菜单/分类/菜品/
+做菜记录/一周菜单/买菜清单/家人/反馈/常用食材）、`dishes.md` 可读版、
+`media/` 视频与图片、`media-manifest.json` 清单（大小+sha256）。
+克隆后先恢复再启动：
+
+```bash
+python3 data/restore.py          # 建 data/app.db 并把媒体放进 data/blobs/
+cd standalone && bun install --frozen-lockfile && bun run start
+```
+
+`restore.py --force` 可重建覆盖。恢复后日常/减脂两份菜单、菜品、
+封面多图与原视频都在，视频走 `/blobs/` 本地播放（支持拖动进度）。
+家人邀请码不入库，恢复后需重新生成。
+
 配置（可选）：复制 `.env.example` 为 `.env`，可改 `PORT` / `HOST` /
 `DATABASE_PATH`。没有密钥配置。
 
@@ -39,9 +55,10 @@ docker compose up -d --build
 - `standalone/` 独立运行层（本地 / Docker 共用，含 SDK 兼容垫片）
 - `bun.lock` / `standalone/bun.lock` 依赖锁定
 
-数据库文件、个人菜品数据、图片视频、密钥、`node_modules`、构建产物
-不入库：克隆后按上面步骤即可完整复现，个人数据只存在自己机器的
-`data/` 里。应用图标 `icon.webp` 为二进制文件未入库（不影响运行）。
+主人菜单数据与媒体按主人要求入库（`data/menu-data.json`、`data/media/`），
+克隆即可复刻应用+数据。运行数据库 `data/app.db`、blob 副本 `data/blobs/`、
+密钥、`node_modules`、构建产物不入库。应用图标 `icon.webp` 为二进制
+文件未入库（不影响运行）。
 
 ## License
 

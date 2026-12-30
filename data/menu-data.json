@@ -1,0 +1,1205 @@
+{
+  "exported_at": "2026-12-30T23:07:55+08:00",
+  "app": "菜单 cai-dan",
+  "menus": [
+    {
+      "id": 1,
+      "name": "日常菜单",
+      "sort": 0,
+      "dish_count": 19
+    },
+    {
+      "id": 2,
+      "name": "减脂菜单",
+      "sort": 1,
+      "dish_count": 3
+    }
+  ],
+  "dishes": [
+    {
+      "id": 1,
+      "menu_id": 1,
+      "name": "低卡高蛋白番茄牛肉饭",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/5FnPpnToBV7",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "主食",
+      "main_ingredient": "牛肉",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "高蛋白"
+      ],
+      "ingredients": "鸡蛋 2个\n牛肉（吊龙，用量原文未标）\n小番茄、大蒜、生菜（用量原文未标）\n燕麦饭 100–150克（任何米饭都行）\n腌料：生抽、白胡椒粉、少许淀粉、食用油\n盐少许",
+      "steps": "1. 鸡蛋炒好盛出\n2. 牛肉加腌料抓匀\n3. 大蒜、小番茄加盐炒出汁\n4. 鸡蛋和牛肉回锅，加生菜\n5. 加入米饭，小火焖2分钟拌匀",
+      "note": "作者：阿布的轻食日记。原文未给具体热量数值。",
+      "created_at": "2026-12-27T10:24:31.358Z",
+      "updated_at": "2026-12-27T12:26:47.830Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNzQ0MDc4MzMtNjE5ZXhycDUuanBlZw",
+      "video_url": "./blobs/dmlkZW9zLzE3OTgzNjg0OTc5NTEtcWllc3J3NGQubXA0",
+      "video_size": 4992916,
+      "video_mime_type": "video/mp4",
+      "image_blob_keys": [
+        "covers/1798374407833-619exrp5.jpeg"
+      ],
+      "cover_blob_key": "covers/1798374407833-619exrp5.jpeg",
+      "video_blob_key": "videos/1798368497951-qiesrw4d.mp4",
+      "media_video": "data/media/videos/低卡高蛋白番茄牛肉饭.mp4",
+      "media_images": [
+        "data/media/images/低卡高蛋白番茄牛肉饭.jpg"
+      ],
+      "media_cover": "data/media/images/低卡高蛋白番茄牛肉饭.jpg"
+    },
+    {
+      "id": 2,
+      "menu_id": 1,
+      "name": "裙带菜豆腐牛肉汤",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "汤羹",
+      "main_ingredient": "牛肉",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "高蛋白",
+        "家常"
+      ],
+      "ingredients": "牛肉、裙带菜、豆腐、蒜末、生抽1勺、盐、鸡精",
+      "steps": "1. 少油蒜末爆香，下裙带菜爆炒\n2. 加清水，放豆腐煮3分钟\n3. 下牛肉煮至变色\n4. 生抽、盐、鸡精调味",
+      "note": "作者：画扇《减脂期16道食谱》合集第4道。",
+      "created_at": "2026-12-27T10:40:35.780Z",
+      "updated_at": "2026-12-27T10:40:35.781Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwMzU3MTQtOGJqMWtpbjEuanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368035714-8bj1kin1.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368035714-8bj1kin1.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/裙带菜豆腐牛肉汤.jpg"
+      ],
+      "media_cover": "data/media/images/裙带菜豆腐牛肉汤.jpg"
+    },
+    {
+      "id": 3,
+      "menu_id": 1,
+      "name": "上汤娃娃菜",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "汤羹",
+      "main_ingredient": "鸡蛋",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "家常"
+      ],
+      "ingredients": "娃娃菜、鸡蛋3个、午餐肉、皮蛋、蒜末、姜丝、盐、白胡椒粉",
+      "steps": "1. 少油煎荷包蛋，盛出切小块\n2. 蒜末姜丝爆香，下午餐肉和皮蛋爆香\n3. 倒入开水和鸡蛋煮2分钟\n4. 下娃娃菜煮软，盐和白胡椒粉调味",
+      "note": "作者：画扇《减脂期16道食谱》合集第3道。",
+      "created_at": "2026-12-27T10:40:35.871Z",
+      "updated_at": "2026-12-27T10:40:35.871Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwMzU3NzctOHc3NHN1dG0uanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368035777-8w74sutm.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368035777-8w74sutm.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/上汤娃娃菜.jpg"
+      ],
+      "media_cover": "data/media/images/上汤娃娃菜.jpg"
+    },
+    {
+      "id": 4,
+      "menu_id": 1,
+      "name": "孜然洋葱牛肉",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "炒菜",
+      "main_ingredient": "牛肉",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "高蛋白",
+        "家常",
+        "下饭"
+      ],
+      "ingredients": "牛肉、洋葱、蒜末、小米辣\n腌料：生抽1勺、老抽1勺、蚝油1勺、淀粉1勺、香油1勺、孜然粉少许",
+      "steps": "1. 牛肉加腌料抓匀腌片刻\n2. 少油热锅，牛肉爆炒至七成熟盛出\n3. 少油爆香蒜末、洋葱、小米辣\n4. 牛肉回锅，加孜然粉和辣椒面翻炒均匀",
+      "note": "作者：画扇《减脂期16道食谱》合集第1道。",
+      "created_at": "2026-12-27T10:40:35.892Z",
+      "updated_at": "2026-12-27T10:40:35.892Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwMzU3MzYtbXRxYnhtZDUuanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368035736-mtqbxmd5.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368035736-mtqbxmd5.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/孜然洋葱牛肉.jpg"
+      ],
+      "media_cover": "data/media/images/孜然洋葱牛肉.jpg"
+    },
+    {
+      "id": 5,
+      "menu_id": 1,
+      "name": "西葫芦炒牛肉",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "炒菜",
+      "main_ingredient": "牛肉",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "高蛋白",
+        "家常"
+      ],
+      "ingredients": "牛肉、西葫芦、蒜末、小米辣、盐\n腌料：生抽1勺、蚝油1勺、淀粉1勺、香油1勺",
+      "steps": "1. 西葫芦切条加盐杀出水分\n2. 牛肉加腌料抓匀腌5分钟\n3. 少油热锅牛肉炒熟盛出\n4. 蒜末小米辣爆香，下西葫芦翻炒，牛肉回锅炒匀",
+      "note": "作者：画扇《减脂期16道食谱》合集第2道。",
+      "created_at": "2026-12-27T10:40:35.933Z",
+      "updated_at": "2026-12-27T10:40:35.933Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwMzU4MjgtZ2IzbGowN2wuanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368035828-gb3lj07l.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368035828-gb3lj07l.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/西葫芦炒牛肉.jpg"
+      ],
+      "media_cover": "data/media/images/西葫芦炒牛肉.jpg"
+    },
+    {
+      "id": 6,
+      "menu_id": 1,
+      "name": "番茄鸡蛋炒牛肉",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "炒菜",
+      "main_ingredient": "牛肉",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "高蛋白",
+        "家常",
+        "下饭"
+      ],
+      "ingredients": "牛里脊、鸡蛋3个、番茄、葱花\n腌料：生抽1勺、老抽半勺、淀粉1勺、食用油少许",
+      "steps": "1. 牛肉逆纹切薄片，加腌料抓到发黏腌10分钟\n2. 鸡蛋打散炒成大块盛出\n3. 牛肉大火滑炒变色断生立刻盛出\n4. 番茄块炒出浓汁，鸡蛋牛肉回锅，加蚝油生抽各1勺大火翻匀撒葱花",
+      "note": "作者：画扇《减脂期16道食谱》合集第8道。",
+      "created_at": "2026-12-27T10:40:42.145Z",
+      "updated_at": "2026-12-27T10:40:42.145Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwNDIxMTAtbG01a2I1b3AuanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368042110-lm5kb5op.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368042110-lm5kb5op.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/番茄鸡蛋炒牛肉.jpg"
+      ],
+      "media_cover": "data/media/images/番茄鸡蛋炒牛肉.jpg"
+    },
+    {
+      "id": 7,
+      "menu_id": 1,
+      "name": "黑胡椒洋葱鸡腿肉",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "炒菜",
+      "main_ingredient": "鸡肉",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "高蛋白",
+        "家常",
+        "下饭"
+      ],
+      "ingredients": "鸡腿去骨切块、洋葱、料酒、淀粉、黑胡椒粉\n酱汁：蚝油、生抽、白糖半勺、黑胡椒粉、清水适量",
+      "steps": "1. 鸡腿肉加料酒淀粉黑胡椒抓匀腌20分钟\n2. 调好酱汁\n3. 鸡腿肉煎至两面金黄，留底油炒香洋葱\n4. 鸡肉回锅倒酱汁，翻炒收汁撒葱花",
+      "note": "作者：画扇《减脂期16道食谱》合集第6道。",
+      "created_at": "2026-12-27T10:40:42.218Z",
+      "updated_at": "2026-12-27T10:40:42.218Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwNDIxNjgtNm54b2wxdWQuanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368042168-6nxol1ud.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368042168-6nxol1ud.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/黑胡椒洋葱鸡腿肉.jpg"
+      ],
+      "media_cover": "data/media/images/黑胡椒洋葱鸡腿肉.jpg"
+    },
+    {
+      "id": 8,
+      "menu_id": 1,
+      "name": "青椒炒肥牛",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "炒菜",
+      "main_ingredient": "牛肉",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "高蛋白",
+        "家常",
+        "快手"
+      ],
+      "ingredients": "肥牛、青椒、生抽2勺、蚝油1勺、鸡精少许、盐少许",
+      "steps": "1. 肥牛焯水去浮沫盛出\n2. 热锅烧油，青椒炒断生\n3. 下肥牛炒匀，加生抽蚝油鸡精盐\n4. 翻炒收汁",
+      "note": "作者：画扇《减脂期16道食谱》合集第5道。",
+      "created_at": "2026-12-27T10:40:42.249Z",
+      "updated_at": "2026-12-27T10:40:42.249Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwNDIxNzMtcnNiYmJmeHIuanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368042173-rsbbbfxr.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368042173-rsbbbfxr.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/青椒炒肥牛.jpg"
+      ],
+      "media_cover": "data/media/images/青椒炒肥牛.jpg"
+    },
+    {
+      "id": 9,
+      "menu_id": 1,
+      "name": "口蘑炒牛肉",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "炒菜",
+      "main_ingredient": "牛肉",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "高蛋白",
+        "家常"
+      ],
+      "ingredients": "牛肉、口蘑、蒜末、黑胡椒粉适量\n腌料：生抽1勺、蚝油1勺、淀粉1勺、香油1勺",
+      "steps": "1. 牛肉加腌料抓匀腌制\n2. 少油牛肉炒熟盛出\n3. 蒜末爆香，下口蘑炒出水\n4. 牛肉回锅，加蚝油1勺和黑胡椒粉爆炒均匀",
+      "note": "作者：画扇《减脂期16道食谱》合集第7道。",
+      "created_at": "2026-12-27T10:40:42.270Z",
+      "updated_at": "2026-12-27T10:40:42.271Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwNDIxNzgtMzVqNWlna20uanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368042178-35j5igkm.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368042178-35j5igkm.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/口蘑炒牛肉.jpg"
+      ],
+      "media_cover": "data/media/images/口蘑炒牛肉.jpg"
+    },
+    {
+      "id": 10,
+      "menu_id": 1,
+      "name": "凉拌豆芽黄瓜丝",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "凉菜",
+      "main_ingredient": "素菜",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "家常",
+        "快手"
+      ],
+      "ingredients": "豆芽、黄瓜\n料汁：小米辣、葱花、香菜、辣椒粉、白芝麻、生抽1勺、陈醋1勺、香油1勺",
+      "steps": "1. 豆芽焯水，黄瓜刨丝\n2. 倒入料汁拌匀",
+      "note": "作者：画扇《减脂期16道食谱》合集第11道。",
+      "created_at": "2026-12-27T10:40:46.691Z",
+      "updated_at": "2026-12-27T10:40:46.691Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwNDY2NTctZGQ5cDczdHIuanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368046657-dd9p73tr.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368046657-dd9p73tr.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/凉拌豆芽黄瓜丝.jpg"
+      ],
+      "media_cover": "data/media/images/凉拌豆芽黄瓜丝.jpg"
+    },
+    {
+      "id": 11,
+      "menu_id": 1,
+      "name": "凉拌空心菜",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "凉菜",
+      "main_ingredient": "素菜",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "家常",
+        "快手"
+      ],
+      "ingredients": "空心菜\n酱汁：蒜末、小米辣、辣椒粉、白芝麻、少许热油、生抽2勺、陈醋1勺、蚝油1勺",
+      "steps": "1. 调好酱汁\n2. 水开放少许油和盐，空心菜焯十几秒\n3. 捞出挤干水分，淋酱汁拌匀",
+      "note": "作者：画扇《减脂期16道食谱》合集第9道。",
+      "created_at": "2026-12-27T10:40:46.747Z",
+      "updated_at": "2026-12-27T10:40:46.747Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwNDY2NjQtcGhjOWVlajcuanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368046664-phc9eej7.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368046664-phc9eej7.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/凉拌空心菜.jpg"
+      ],
+      "media_cover": "data/media/images/凉拌空心菜.jpg"
+    },
+    {
+      "id": 12,
+      "menu_id": 1,
+      "name": "凉拌莴笋",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "凉菜",
+      "main_ingredient": "素菜",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "家常",
+        "快手"
+      ],
+      "ingredients": "莴笋、盐半勺\n酱汁：干辣椒、蒜末、葱花、辣椒面、白芝麻、热油2勺、生抽2勺、蚝油1勺、陈醋2勺、白糖半勺",
+      "steps": "1. 莴笋切薄片加盐抓匀，杀出水分洗净沥干\n2. 调好酱汁淋上拌匀",
+      "note": "作者：画扇《减脂期16道食谱》合集第10道。",
+      "created_at": "2026-12-27T10:40:46.817Z",
+      "updated_at": "2026-12-27T10:40:46.817Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwNDY2ODYtNjk3M21laTQuanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368046686-6973mei4.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368046686-6973mei4.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/凉拌莴笋.jpg"
+      ],
+      "media_cover": "data/media/images/凉拌莴笋.jpg"
+    },
+    {
+      "id": 13,
+      "menu_id": 1,
+      "name": "娃娃菜鸡蛋火腿肠",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "炒菜",
+      "main_ingredient": "鸡蛋",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "家常",
+        "快手"
+      ],
+      "ingredients": "娃娃菜、鸡蛋、火腿肠、蒜末、生抽2勺、蚝油1勺、辣椒粉1勺、鸡精少许",
+      "steps": "1. 鸡蛋炒熟盛出，火腿肠煎微焦盛出\n2. 锅底留油蒜末炒香，下娃娃菜炒断生\n3. 鸡蛋火腿回锅，加生抽蚝油辣椒粉鸡精，翻炒收汁",
+      "note": "作者：画扇《减脂期16道食谱》合集第12道。",
+      "created_at": "2026-12-27T10:40:46.837Z",
+      "updated_at": "2026-12-27T10:40:46.837Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwNDY2OTAtdDYzcnIwNG0uanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368046690-t63rr04m.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368046690-t63rr04m.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/娃娃菜鸡蛋火腿肠.jpg"
+      ],
+      "media_cover": "data/media/images/娃娃菜鸡蛋火腿肠.jpg"
+    },
+    {
+      "id": 14,
+      "menu_id": 1,
+      "name": "凉拌虾鸡蛋玉米",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "凉菜",
+      "main_ingredient": "鱼虾",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "高蛋白",
+        "家常"
+      ],
+      "ingredients": "虾、鸡蛋、玉米粒、姜、葱、料酒2勺\n料汁：蒜末、小米辣、辣椒面、白芝麻、热油、生抽2勺、香醋2勺、蚝油1勺",
+      "steps": "1. 调好料汁\n2. 姜葱铺底放虾，加料酒小火焖煮至变色\n3. 鸡蛋煮熟剥壳对半切，玉米粒煮熟\n4. 淋料汁拌匀",
+      "note": "作者：画扇《减脂期16道食谱》合集第16道。",
+      "created_at": "2026-12-27T10:40:51.088Z",
+      "updated_at": "2026-12-27T10:40:51.088Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwNTEwNDUtbWI2N3ZsemwuanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368051045-mb67vlzl.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368051045-mb67vlzl.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/凉拌虾鸡蛋玉米.jpg"
+      ],
+      "media_cover": "data/media/images/凉拌虾鸡蛋玉米.jpg"
+    },
+    {
+      "id": 15,
+      "menu_id": 1,
+      "name": "土豆胡萝卜鸡蛋沙拉",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "凉菜",
+      "main_ingredient": "鸡蛋",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "家常"
+      ],
+      "ingredients": "土豆、胡萝卜、鸡蛋、生菜\n酱汁：生抽、陈醋、香油、黑胡椒、白芝麻",
+      "steps": "1. 土豆胡萝卜切片，鸡蛋一起上锅蒸熟\n2. 装碗放生菜和鸡蛋，淋酱汁拌匀",
+      "note": "作者：画扇《减脂期16道食谱》合集第14道。",
+      "created_at": "2026-12-27T10:40:51.182Z",
+      "updated_at": "2026-12-27T10:40:51.183Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwNTExMTAtemhlM3J5bTEuanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368051110-zhe3rym1.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368051110-zhe3rym1.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/土豆胡萝卜鸡蛋沙拉.jpg"
+      ],
+      "media_cover": "data/media/images/土豆胡萝卜鸡蛋沙拉.jpg"
+    },
+    {
+      "id": 16,
+      "menu_id": 1,
+      "name": "土豆鸡蛋生菜沙拉",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "凉菜",
+      "main_ingredient": "鸡蛋",
+      "status": "done",
+      "done_count": 2,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "家常"
+      ],
+      "ingredients": "土豆、鸡蛋、生菜\n油醋汁：生抽2勺、陈醋1勺、香油1勺、白芝麻少许、黑胡椒粉少许",
+      "steps": "1. 土豆鸡蛋蒸熟，捣成带颗粒的泥\n2. 加入多多生菜，淋油醋汁拌匀",
+      "note": "作者：画扇《减脂期16道食谱》合集第13道。",
+      "created_at": "2026-12-27T10:40:51.233Z",
+      "updated_at": "2026-12-27T11:34:38.919Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwNTExMjAtMzgxNGtpczcuanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368051120-3814kis7.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368051120-3814kis7.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/土豆鸡蛋生菜沙拉.jpg"
+      ],
+      "media_cover": "data/media/images/土豆鸡蛋生菜沙拉.jpg"
+    },
+    {
+      "id": 17,
+      "menu_id": 1,
+      "name": "电饭煲金针菇焖鸡腿",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/3UE97g39wBi",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "炒菜",
+      "main_ingredient": "鸡肉",
+      "status": "done",
+      "done_count": 0,
+      "rating": 5,
+      "tags": [
+        "减脂",
+        "高蛋白",
+        "家常"
+      ],
+      "ingredients": "鸡腿、金针菇\n腌料：生抽1勺、老抽1勺、蚝油1勺、黑胡椒适量、花椒适量",
+      "steps": "1. 鸡腿划刀，加腌料抓匀\n2. 电饭煲铺金针菇，放鸡腿倒入腌制料汁\n3. 按煮饭键焖煮",
+      "note": "作者：画扇《减脂期16道食谱》合集第15道。",
+      "created_at": "2026-12-27T10:40:51.269Z",
+      "updated_at": "2026-12-27T15:06:01.855Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNjgwNTExMjYtMGlnZGNyMm0uanBlZw",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798368051126-0igdcr2m.jpeg"
+      ],
+      "cover_blob_key": "covers/1798368051126-0igdcr2m.jpeg",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/电饭煲金针菇焖鸡腿.jpg"
+      ],
+      "media_cover": "data/media/images/电饭煲金针菇焖鸡腿.jpg"
+    },
+    {
+      "id": 18,
+      "menu_id": 1,
+      "name": "香菇蒸鸡",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/5RbdantbcFu",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "炒菜",
+      "main_ingredient": "鸡肉",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "高蛋白",
+        "家常"
+      ],
+      "ingredients": "去皮鸡腿 250克（300千卡）\n干香菇 15克（41千卡，需提前温水泡20分钟）\n料酒 0.5勺\n生抽 1.5勺\n蚝油 0.5勺\n胡椒粉 0.5克\n玉米淀粉 5克\n葱花少许\n总热量约369大卡（原文标注）",
+      "steps": "1. 去皮鸡腿切块，加料酒、生抽、蚝油、胡椒粉、玉米淀粉拌匀\n2. 泡好的香菇铺底，再铺上鸡肉\n3. 大火蒸20分钟\n4. 出锅前撒葱花",
+      "note": "作者：顾的厨房。原标题《这么好吃的香菇蒸鸡必须拿出来再发一次》。视频16秒已保存，食材做法据视频字幕整理。",
+      "created_at": "2026-12-27T11:41:35.956Z",
+      "updated_at": "2026-12-28T11:54:47.510Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzNzQ0MDc4Mjctd2Y3eTQ0cWsuanBlZw",
+      "video_url": "./blobs/dmlkZW9zLzE3OTgzNzQyNzk1NjEtb3N5eWlqNzEubXA0",
+      "video_size": 3878451,
+      "video_mime_type": "video/mp4",
+      "image_blob_keys": [
+        "covers/1798374407827-wf7y44qk.jpeg"
+      ],
+      "cover_blob_key": "covers/1798374407827-wf7y44qk.jpeg",
+      "video_blob_key": "videos/1798374279561-osyyij71.mp4",
+      "media_video": "data/media/videos/香菇蒸鸡.mp4",
+      "media_images": [
+        "data/media/images/香菇蒸鸡.jpg"
+      ],
+      "media_cover": "data/media/images/香菇蒸鸡.jpg"
+    },
+    {
+      "id": 19,
+      "menu_id": 1,
+      "name": "呛锅面",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/7BFEmspY9IG",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "主食",
+      "main_ingredient": "猪肉",
+      "status": "favorite",
+      "done_count": 0,
+      "rating": null,
+      "tags": [],
+      "ingredients": "肉丝、面条、番茄、白菜、木耳、葱花、蒜苗（用量原文未标）\n老抽少许、生抽1勺、盐少许、白胡椒粉",
+      "steps": "1. 肉丝炒香，加老抽上色\n2. 下葱花、番茄丁炒软\n3. 加白菜和木耳翻炒\n4. 加水煮开，下面条煮5分钟\n5. 加生抽、盐、白胡椒粉，撒蒜苗",
+      "note": "作者：会做饭的桃子。图文笔记无视频，5张原图已保存。",
+      "created_at": "2026-12-27T16:16:05.225Z",
+      "updated_at": "2026-12-28T11:53:58.594Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTgzODg1NDU2NTgtODE0ZGNyMjUud2VicA",
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [
+        "covers/1798388545658-814dcr25.webp",
+        "covers/1798388545720-mlsszh0f.webp",
+        "covers/1798388545755-lxc6t5zp.webp",
+        "covers/1798388545780-8im3vyhw.webp",
+        "covers/1798388545809-jl4pokbf.webp"
+      ],
+      "cover_blob_key": "covers/1798388545658-814dcr25.webp",
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [
+        "data/media/images/呛锅面-1.jpg",
+        "data/media/images/呛锅面-2.jpg",
+        "data/media/images/呛锅面-3.jpg",
+        "data/media/images/呛锅面-4.jpg",
+        "data/media/images/呛锅面-5.jpg"
+      ],
+      "media_cover": "data/media/images/呛锅面-1.jpg"
+    },
+    {
+      "id": 20,
+      "menu_id": 2,
+      "name": "懒人一锅出",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/ARlOcMhrxJG",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "炒菜",
+      "main_ingredient": "素菜",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "快手"
+      ],
+      "ingredients": "土豆片、番茄、娃娃菜、香菇、白玉菇、丸子、香菜（用量原文未标）\n料汁：蒜蓉、小米辣、生抽、蚝油、椰子水、清水（用量未标）",
+      "steps": "1. 喜欢的蔬菜和丸子放进电饭锅\n2. 倒入调好的料汁\n3. 盖盖按蒸煮键（约40分钟）\n4. 出锅撒香菜",
+      "note": "作者：梦梦。减脂期懒人一锅出，视频20秒已保存。",
+      "created_at": "2026-12-30T10:36:29.352Z",
+      "updated_at": "2026-12-30T10:40:34.087Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTg2MjcyMzQwODktdWlkejJmMXkuanBlZw",
+      "video_url": "./blobs/dmlkZW9zLzE3OTg2MjcyMzA4MjItMm1jODNibDAubXA0",
+      "video_size": 6726636,
+      "video_mime_type": "video/mp4",
+      "image_blob_keys": [
+        "covers/1798627234089-uidz2f1y.jpeg"
+      ],
+      "cover_blob_key": "covers/1798627234089-uidz2f1y.jpeg",
+      "video_blob_key": "videos/1798627230822-2mc83bl0.mp4",
+      "media_video": "data/media/videos/懒人一锅出.mp4",
+      "media_images": [
+        "data/media/images/懒人一锅出.jpg"
+      ],
+      "media_cover": "data/media/images/懒人一锅出.jpg"
+    },
+    {
+      "id": 21,
+      "menu_id": 2,
+      "name": "一锅焖好的减脂餐",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/7HCqxS1rJYc",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "炒菜",
+      "main_ingredient": "其他",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [
+        "减脂",
+        "快手"
+      ],
+      "ingredients": "",
+      "steps": "",
+      "note": "",
+      "created_at": "2026-12-30T15:00:13.550Z",
+      "updated_at": "2026-12-30T15:00:13.550Z",
+      "cover_url": null,
+      "video_url": null,
+      "video_size": null,
+      "video_mime_type": null,
+      "image_blob_keys": [],
+      "cover_blob_key": null,
+      "video_blob_key": null,
+      "media_video": null,
+      "media_images": [],
+      "media_cover": null
+    },
+    {
+      "id": 22,
+      "menu_id": 2,
+      "name": "生菜鸡蛋拌饭",
+      "source": "xiaohongshu",
+      "url": "https://xhslink.com/o/9xF43Pc5bww",
+      "meals": [
+        "午餐",
+        "晚餐"
+      ],
+      "type": "主食",
+      "main_ingredient": "鸡蛋",
+      "status": "want",
+      "done_count": 0,
+      "rating": null,
+      "tags": [],
+      "ingredients": "生菜、鸡蛋、米饭（用量原文未标）\n调料：生抽、蚝油、小米辣、蒜末、葱末（用量未标）",
+      "steps": "1. 鸡蛋煎熟，翻面铲成小块\n2. 锅中铺生菜，放米饭\n3. 淋入调料\n4. 拌匀即可",
+      "note": "作者：老宋又瘦了。低卡低脂拌饭，视频24秒已保存。",
+      "created_at": "2026-12-30T15:02:05.293Z",
+      "updated_at": "2026-12-30T15:02:05.293Z",
+      "cover_url": "./blobs/Y292ZXJzLzE3OTg2NDI5MjUxNTEtcXpwMjRqaWQuanBlZw",
+      "video_url": "./blobs/dmlkZW9zLzE3OTg2NDI5MjUyMzMtYnIyNmpnbDkubXA0",
+      "video_size": 7422857,
+      "video_mime_type": "video/mp4",
+      "image_blob_keys": [
+        "covers/1798642925151-qzp24jid.jpeg"
+      ],
+      "cover_blob_key": "covers/1798642925151-qzp24jid.jpeg",
+      "video_blob_key": "videos/1798642925233-br26jgl9.mp4",
+      "media_video": "data/media/videos/生菜鸡蛋拌饭.mp4",
+      "media_images": [
+        "data/media/images/生菜鸡蛋拌饭.jpg"
+      ],
+      "media_cover": "data/media/images/生菜鸡蛋拌饭.jpg"
+    }
+  ],
+  "categories": [
+    {
+      "id": 1,
+      "dimension": "meal",
+      "name": "早餐",
+      "sort": 0
+    },
+    {
+      "id": 2,
+      "dimension": "meal",
+      "name": "午餐",
+      "sort": 1
+    },
+    {
+      "id": 3,
+      "dimension": "meal",
+      "name": "晚餐",
+      "sort": 2
+    },
+    {
+      "id": 4,
+      "dimension": "meal",
+      "name": "加餐",
+      "sort": 3
+    },
+    {
+      "id": 5,
+      "dimension": "type",
+      "name": "主食",
+      "sort": 0
+    },
+    {
+      "id": 6,
+      "dimension": "type",
+      "name": "炒菜",
+      "sort": 1
+    },
+    {
+      "id": 7,
+      "dimension": "type",
+      "name": "汤羹",
+      "sort": 2
+    },
+    {
+      "id": 8,
+      "dimension": "type",
+      "name": "凉菜",
+      "sort": 3
+    },
+    {
+      "id": 9,
+      "dimension": "type",
+      "name": "小吃",
+      "sort": 4
+    },
+    {
+      "id": 10,
+      "dimension": "type",
+      "name": "甜品",
+      "sort": 5
+    },
+    {
+      "id": 11,
+      "dimension": "type",
+      "name": "饮品",
+      "sort": 6
+    },
+    {
+      "id": 12,
+      "dimension": "tag",
+      "name": "减脂",
+      "sort": 0
+    },
+    {
+      "id": 13,
+      "dimension": "tag",
+      "name": "高蛋白",
+      "sort": 1
+    },
+    {
+      "id": 14,
+      "dimension": "tag",
+      "name": "快手",
+      "sort": 2
+    },
+    {
+      "id": 15,
+      "dimension": "tag",
+      "name": "下饭",
+      "sort": 3
+    },
+    {
+      "id": 16,
+      "dimension": "tag",
+      "name": "家常",
+      "sort": 4
+    },
+    {
+      "id": 17,
+      "dimension": "tag",
+      "name": "一人食",
+      "sort": 5
+    },
+    {
+      "id": 18,
+      "dimension": "tag",
+      "name": "宴客",
+      "sort": 6
+    },
+    {
+      "id": 19,
+      "dimension": "ingredient",
+      "name": "牛肉",
+      "sort": 0
+    },
+    {
+      "id": 20,
+      "dimension": "ingredient",
+      "name": "鸡肉",
+      "sort": 1
+    },
+    {
+      "id": 21,
+      "dimension": "ingredient",
+      "name": "猪肉",
+      "sort": 2
+    },
+    {
+      "id": 22,
+      "dimension": "ingredient",
+      "name": "鱼虾",
+      "sort": 3
+    },
+    {
+      "id": 23,
+      "dimension": "ingredient",
+      "name": "鸡蛋",
+      "sort": 4
+    },
+    {
+      "id": 24,
+      "dimension": "ingredient",
+      "name": "素菜",
+      "sort": 5
+    },
+    {
+      "id": 25,
+      "dimension": "ingredient",
+      "name": "其他",
+      "sort": 6
+    }
+  ],
+  "review": {
+    "1": {
+      "exp": 40,
+      "level": 1,
+      "level_title": "厨房小白",
+      "total_cooks": 2,
+      "distinct_dishes": 1,
+      "recent_logs": [
+        {
+          "id": 2,
+          "dish_id": 16,
+          "dish_name": "土豆鸡蛋生菜沙拉",
+          "cooked_date": null,
+          "cooked_hour": null,
+          "meal": null,
+          "from_draw": false,
+          "legacy": true,
+          "created_at": "2026-12-28T08:03:14.247Z"
+        },
+        {
+          "id": 1,
+          "dish_id": 16,
+          "dish_name": "土豆鸡蛋生菜沙拉",
+          "cooked_date": null,
+          "cooked_hour": null,
+          "meal": null,
+          "from_draw": false,
+          "legacy": true,
+          "created_at": "2026-12-28T08:03:14.247Z"
+        }
+      ]
+    },
+    "2": {
+      "exp": 0,
+      "level": 1,
+      "level_title": "厨房小白",
+      "total_cooks": 0,
+      "distinct_dishes": 0,
+      "recent_logs": []
+    }
+  },
+  "week_plan": {
+    "1": [],
+    "2": []
+  },
+  "shopping": {
+    "1": [],
+    "2": []
+  },
+  "family": {
+    "invite_code": null,
+    "members": [],
+    "orders": []
+  },
+  "feedback": [],
+  "kitchen_ingredients": [
+    {
+      "id": 1,
+      "name": "牛肉"
+    },
+    {
+      "id": 2,
+      "name": "鸡蛋"
+    },
+    {
+      "id": 3,
+      "name": "番茄"
+    },
+    {
+      "id": 4,
+      "name": "鸡肉"
+    },
+    {
+      "id": 5,
+      "name": "土豆"
+    },
+    {
+      "id": 6,
+      "name": "娃娃菜"
+    },
+    {
+      "id": 7,
+      "name": "香菇"
+    },
+    {
+      "id": 8,
+      "name": "生菜"
+    },
+    {
+      "id": 9,
+      "name": "洋葱"
+    },
+    {
+      "id": 10,
+      "name": "木耳"
+    },
+    {
+      "id": 11,
+      "name": "白菜"
+    },
+    {
+      "id": 12,
+      "name": "虾"
+    },
+    {
+      "id": 13,
+      "name": "猪肉"
+    },
+    {
+      "id": 14,
+      "name": "豆腐"
+    },
+    {
+      "id": 15,
+      "name": "青菜"
+    },
+    {
+      "id": 16,
+      "name": "胡萝卜"
+    },
+    {
+      "id": 17,
+      "name": "玉米"
+    },
+    {
+      "id": 18,
+      "name": "葱"
+    }
+  ],
+  "extra_media": [
+    "data/media/extra/videos/七道低卡掉秤汤-ios.mp4",
+    "data/media/extra/videos/四种低卡炒饭-ios.mp4",
+    "data/media/extra/videos/菌菇三鲜汤-ios.mp4",
+    "data/media/extra/videos/萝卜牛肉粉丝汤-ios.mp4",
+    "data/media/extra/images/jianzhi-16/01.jpg",
+    "data/media/extra/images/jianzhi-16/02.jpg",
+    "data/media/extra/images/jianzhi-16/03.jpg",
+    "data/media/extra/images/jianzhi-16/04.jpg",
+    "data/media/extra/images/jianzhi-16/05.jpg",
+    "data/media/extra/images/jianzhi-16/06.jpg",
+    "data/media/extra/images/jianzhi-16/07.jpg",
+    "data/media/extra/images/jianzhi-16/08.jpg",
+    "data/media/extra/images/jianzhi-16/09.jpg",
+    "data/media/extra/images/七道低卡掉秤汤封面.jpg",
+    "data/media/extra/images/彩椒牛肉蛋炒饭封面.jpg",
+    "data/media/extra/images/生菜牛肉蛋炒饭封面.jpg",
+    "data/media/extra/images/菌菇三鲜汤封面.jpg",
+    "data/media/extra/images/萝卜牛肉粉丝汤封面.jpg",
+    "data/media/extra/images/虾仁菜多多蛋炒饭封面.jpg",
+    "data/media/extra/images/酸黄瓜牛肉炒饭封面.jpg"
+  ],
+  "counts": {
+    "menus": 2,
+    "dishes": 22,
+    "categories": 25,
+    "cook_logs": 2,
+    "media_files": 49,
+    "media_bytes": 64656792
+  }
+}

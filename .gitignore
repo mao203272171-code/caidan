@@ -9,4 +9,7 @@ app.db-wal
 config/holdings.json
 *.tsbuildinfo*
 audits/
-data/
+data/app.db
+data/app.db-shm
+data/app.db-wal
+data/blobs/

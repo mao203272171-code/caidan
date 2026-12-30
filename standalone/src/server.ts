@@ -7,13 +7,17 @@
 //
 // - `ctx.db` — drizzle over bun:sqlite on `DATABASE_PATH`
 //   (default `./data/app.db`); migrations from `./drizzle` run on startup.
-// - `ctx.agent` / `ctx.inference` / `ctx.tool` / `ctx.blobs` — stubs that
-//   throw; the workbench never calls them.
+// - `ctx.blobs` — file-backed store under `data/blobs/<key>`, served at
+//   `/blobs/<base64url(key)>` (same URL shape as the Muse runtime), so
+//   restored covers/images/videos play standalone. Range requests work.
+// - `ctx.agent` / `ctx.inference` / `ctx.tool` — stubs that throw.
 //
-// No secrets in this repo. Never commit `.env` or `data/` — both are gitignored.
+// No secrets in this repo. `data/menu-data.json` + `data/media/` are the
+// owner's exported menu data (committed on purpose); the runtime
+// database `data/app.db` and blob copies `data/blobs/` stay gitignored.
 
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { count } from "drizzle-orm";
 import { drizzle, type BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
@@ -105,6 +109,54 @@ function unavailable(name: string): Record<string, (...args: never[]) => Promise
   );
 }
 
+const BLOBS_DIR = process.env.BLOBS_PATH?.trim() ? resolve(REPO_ROOT, process.env.BLOBS_PATH.trim()) : join(dirname(DATABASE_PATH), "blobs");
+
+function blobPath(key: string): string {
+  const safe = key.replace(/\\/g, "/").split("/").filter((p) => p && p !== "." && p !== "..").join("/");
+  return join(BLOBS_DIR, safe);
+}
+
+const fileBlobs = {
+  async put(key: string, bytes: Uint8Array, _opts?: { contentType?: string }) {
+    const fp = blobPath(key);
+    mkdirSync(dirname(fp), { recursive: true });
+    writeFileSync(fp, bytes);
+  },
+  async getUrl(key: string) {
+    if (!existsSync(blobPath(key))) throw new Error(`blob not found: ${key}`);
+    return `./blobs/${Buffer.from(key).toString("base64url")}`;
+  },
+  async delete(key: string) {
+    rmSync(blobPath(key), { force: true });
+  },
+};
+
+async function serveBlob(pathname: string, req: Request): Promise<Response> {
+  let key: string;
+  try {
+    key = Buffer.from(pathname.slice("/blobs/".length), "base64url").toString();
+  } catch {
+    return new Response("not found", { status: 404 });
+  }
+  const file = Bun.file(blobPath(key));
+  if (!(await file.exists())) return new Response("not found", { status: 404 });
+  const range = req.headers.get("range");
+  const m = range?.match(/bytes=(\d*)-(\d*)/);
+  if (m) {
+    const start = m[1] ? Number(m[1]) : 0;
+    const end = m[2] ? Number(m[2]) : file.size - 1;
+    return new Response(file.slice(start, end + 1), {
+      status: 206,
+      headers: {
+        "content-range": `bytes ${start}-${end}/${file.size}`,
+        "accept-ranges": "bytes",
+        "content-type": file.type || "application/octet-stream",
+      },
+    });
+  }
+  return new Response(file, { headers: { "accept-ranges": "bytes" } });
+}
+
 function makeCtx<Req extends z.ZodType, Res extends z.ZodType>(
   def: ActionDefinition<Ctx, Req, Res>,
 ): Ctx {
@@ -114,7 +166,7 @@ function makeCtx<Req extends z.ZodType, Res extends z.ZodType>(
     invocationId: crypto.randomUUID(),
     spaceDir: REPO_ROOT,
     db: (() => db) as unknown as SpaceDbAccessor,
-    blobs: unavailable("blobs") as unknown as BlobClient,
+    blobs: fileBlobs as unknown as BlobClient,
     agent: unavailable("agent") as unknown as AgentClient,
     inference: unavailable("inference") as unknown as InferenceClient,
     tool: unavailable("tool") as unknown as SpaceToolClient,
@@ -206,6 +258,7 @@ const server = Bun.serve({
       });
     }
     if (url.pathname === "/actions" && req.method === "POST") return handleAction(req);
+    if (url.pathname.startsWith("/blobs/") && (req.method === "GET" || req.method === "HEAD")) return serveBlob(url.pathname, req);
     if (req.method === "GET") return serveStatic(url.pathname);
     return new Response("not found", { status: 404 });
   },
