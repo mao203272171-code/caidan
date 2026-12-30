@@ -40,6 +40,7 @@ import {
   ImagePlus,
   Film,
   Layers,
+  LoaderCircle,
   LayoutGrid,
   Medal,
   Pencil,
@@ -73,6 +74,7 @@ type MonthlyReport = ApiResponse<typeof api, "get_monthly_report">;
 type FamilyState = ApiResponse<typeof api, "get_family">;
 type RecordResult = ApiResponse<typeof api, "record_cook">;
 type Category = ApiResponse<typeof api, "list_categories">["categories"][number];
+type ImportJob = ApiResponse<typeof api, "list_import_jobs">["jobs"][number];
 type Dimension = Category["dimension"];
 type Source = Dish["source"];
 type Status = Dish["status"];
@@ -216,6 +218,8 @@ function cleanDishTitle(rawTitle: string): string {
     .replace(/^(一键搞定|手残党必备|懒人必备|有手就会)[～~!！，,、：:\s]*/, "")
     .replace(/^.*?(?:一定要|必须|快去|赶紧|都去)(?:试试|做|吃|尝尝)?(?:这个|这道|这款|这锅)/, "")
     .replace(/^(各种|各式)/, "")
+    .replace(/^[^，,]+都可以戒掉[，,]但?/, "")
+    .replace(/(我是真|我真|真)戒不掉$/, "")
     .replace(/^(谁懂啊|家人们|姐妹们|朋友们|救命)[，,！!]?/, "")
     .replace(
       /^(快去做|快去试试|快去吃|都去做|都去试试|赶紧做|赶紧试试|一定要试试|必须试试)(这个|这道|这款)?/,
@@ -533,6 +537,15 @@ export function App() {
     queryKey: ["dishes"],
     queryFn: () => api.list_dishes({}),
   });
+  // 后台识别队列：占位卡数据源，有任务在跑时轮询，好了静默变正式菜
+  const jobsQuery = useQuery({
+    queryKey: ["import-jobs"],
+    queryFn: () => api.list_import_jobs({}),
+  });
+  const importJobs = jobsQuery.data?.jobs ?? [];
+  const hasActiveJobs = importJobs.some(
+    (j) => j.status === "pending" || j.status === "running",
+  );
   const categoriesQuery = useQuery({
     queryKey: ["categories"],
     queryFn: () => api.list_categories({}),
@@ -606,7 +619,57 @@ export function App() {
     void queryClient.invalidateQueries({ queryKey: ["shopping"] });
     void queryClient.invalidateQueries({ queryKey: ["monthly"] });
     void queryClient.invalidateQueries({ queryKey: ["family"] });
+    void queryClient.invalidateQueries({ queryKey: ["import-jobs"] });
   };
+
+  // 后台识别：有排队任务就驱动服务端处理（不阻塞页面，可继续粘贴下一条）；
+  // 处理期间定时静默刷新任务与菜品，占位卡好了直接变正式菜，不整页刷新。
+  const drainingRef = useRef(false);
+  useEffect(() => {
+    if (!hasActiveJobs) return;
+    const timer = window.setInterval(() => {
+      void queryClient.invalidateQueries({ queryKey: ["import-jobs"] });
+      void queryClient.invalidateQueries({ queryKey: ["dishes"] });
+      void queryClient.invalidateQueries({ queryKey: ["menus"] });
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [hasActiveJobs, queryClient]);
+  useEffect(() => {
+    if (!importJobs.some((j) => j.status === "pending")) return;
+    if (drainingRef.current) return;
+    drainingRef.current = true;
+    void (async () => {
+      try {
+        let remaining = 1;
+        while (remaining > 0) {
+          const result = await api.process_import_jobs({});
+          remaining = result.remaining;
+          invalidate();
+        }
+      } catch {
+        // 处理请求断了没关系：任务还在队列里，下次打开/轮询会接着跑
+      } finally {
+        drainingRef.current = false;
+        invalidate();
+      }
+    })();
+    // importJobs 变化时重新检查有没有待处理任务
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [importJobs]);
+
+  const retryJob = useMutation({
+    mutationFn: (id: number) => api.retry_import_job({ id }),
+    onSuccess: () => {
+      setNotice("已重新加入后台识别");
+      invalidate();
+    },
+    onError: (e) => setNotice(e instanceof Error ? e.message : "重试失败"),
+  });
+  const deleteJob = useMutation({
+    mutationFn: (id: number) => api.delete_import_job({ id }),
+    onSuccess: () => invalidate(),
+    onError: (e) => setNotice(e instanceof Error ? e.message : "删除失败"),
+  });
   // 记完一次：经验涨了多少、新徽章、升级翻卡，一次说清
   const onRecorded = (result: RecordResult) => {
     invalidate();
@@ -742,6 +805,11 @@ export function App() {
     }
     window.scrollTo({ top: 0 });
   }, [tab]);
+
+  // 当前菜单的后台识别占位卡：刚粘贴的菜先占个位，不受搜索/筛选影响
+  const menuJobs = importJobs.filter(
+    (j) => effectiveMenuId == null || j.menu_id === effectiveMenuId,
+  );
 
   const loading = dishesQuery.isPending || categoriesQuery.isPending;
   const loadError = dishesQuery.error ?? categoriesQuery.error;
@@ -929,14 +997,14 @@ export function App() {
                     重新加载
                   </button>
                 </div>
-              ) : menuDishes.length === 0 ? (
+              ) : menuDishes.length === 0 && menuJobs.length === 0 ? (
                 <EmptyState
                   title={`「${currentMenuName}」还没有菜`}
                   hint="在抖音或小红书看到想吃的，复制分享文案粘进来，添加的菜会记进这个菜单"
                   actionLabel="添加第一道菜"
                   onAction={() => setEditor({ dish: null })}
                 />
-              ) : visible.length === 0 ? (
+              ) : visible.length === 0 && menuJobs.length === 0 ? (
                 <EmptyState
                   title="没有符合的菜"
                   hint="换个分类或搜索词试试"
@@ -950,6 +1018,27 @@ export function App() {
                 />
               ) : (
                 <div className="overflow-hidden rounded-[28px] bg-[#F5F5F7]">
+                  {menuJobs.map((job, i) => (
+                    <ImportJobRow
+                      key={`job-${job.id}`}
+                      job={job}
+                      queueAhead={
+                        job.status === "pending"
+                          ? menuJobs
+                              .slice(0, i)
+                              .filter(
+                                (j) =>
+                                  j.status === "pending" ||
+                                  j.status === "running",
+                              ).length
+                          : 0
+                      }
+                      last={i === menuJobs.length - 1 && visible.length === 0}
+                      busy={retryJob.isPending || deleteJob.isPending}
+                      onRetry={() => retryJob.mutate(job.id)}
+                      onDelete={() => deleteJob.mutate(job.id)}
+                    />
+                  ))}
                   {visible.map((dish, i) => (
                     <DishRow
                       key={dish.id}
@@ -1879,6 +1968,108 @@ function CoverThumb({ dish, size }: { dish: Dish; size: number }) {
         </span>
       )}
     </span>
+  );
+}
+
+// 后台识别占位卡：和正式菜行同款式，识别中转圈、失败可重试/删除，
+// 识别好了这一行静默换成正式菜行（同位置、零感知）。
+function ImportJobRow({
+  job,
+  queueAhead,
+  last,
+  busy,
+  onRetry,
+  onDelete,
+}: {
+  job: ImportJob;
+  queueAhead: number;
+  last: boolean;
+  busy: boolean;
+  onRetry: () => void;
+  onDelete: () => void;
+}) {
+  const failed = job.status === "failed";
+  const [a, b] = pastelFor(job.preview_name);
+  const statusText = failed
+    ? job.error || "识别失败了"
+    : job.status === "running"
+      ? "正在后台识别，下载原视频和封面…"
+      : queueAhead > 0
+        ? `排队识别中，前面还有 ${queueAhead} 道`
+        : "排队识别中…";
+  return (
+    <div
+      className="flex w-full items-center gap-2 pl-4 pr-2.5"
+      role="status"
+      aria-label={
+        failed
+          ? `${job.preview_name}识别失败，可重试或删除`
+          : `${job.preview_name}正在后台识别`
+      }
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-3.5 py-3.5">
+        <span
+          aria-hidden
+          className="relative flex shrink-0 items-center justify-center rounded-2xl"
+          style={{
+            width: 56,
+            height: 56,
+            background: `linear-gradient(135deg, ${a}, ${b})`,
+          }}
+        >
+          {failed ? (
+            <X size={20} className="text-[#636366]" aria-hidden />
+          ) : (
+            <LoaderCircle
+              size={22}
+              className="animate-spin text-[#636366]"
+              aria-hidden
+            />
+          )}
+        </span>
+        <span
+          className={`-mb-3.5 min-w-0 flex-1 pb-3.5 pt-0 ${
+            last ? "" : "border-b border-black/[0.05]"
+          }`}
+        >
+          <span className="block truncate text-[16px] font-semibold leading-snug text-[#636366]">
+            {job.preview_name}
+          </span>
+          <span
+            className={`mt-1.5 block text-xs leading-relaxed ${
+              failed ? "text-[#B3261E]" : "text-[#8E8E93]"
+            }`}
+          >
+            {statusText}
+            {!failed && <span> · 好了自动出现在这里</span>}
+          </span>
+          {failed && (
+            <span className="mt-2 flex gap-2">
+              <button
+                type="button"
+                aria-label={`重试识别${job.preview_name}`}
+                disabled={busy}
+                onClick={onRetry}
+                className="flex items-center gap-1 rounded-full bg-[#1C1C1E] px-3.5 py-1.5 text-[13px] font-medium text-white active:opacity-80 disabled:opacity-40"
+              >
+                <RefreshCw size={13} aria-hidden />
+                重试
+              </button>
+              <button
+                type="button"
+                aria-label={`删除这条识别任务${job.preview_name}`}
+                disabled={busy}
+                onClick={onDelete}
+                className="flex items-center gap-1 rounded-full bg-white px-3.5 py-1.5 text-[13px] font-medium text-[#636366] active:opacity-70 disabled:opacity-40"
+              >
+                <Trash2 size={13} aria-hidden />
+                删除
+              </button>
+            </span>
+          )}
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -3557,7 +3748,7 @@ function FamilyView({
 const HELP_FAQS: { q: string; a: string }[] = [
   {
     q: "怎么把抖音、小红书的菜记进来？",
-    a: "在抖音或小红书点分享、复制链接，回到菜单点右上角 + 号，粘贴进来就会自动识别菜名、餐次、类型和主食材，确认后保存。也可以手动添加，填菜名和分类就行。",
+    a: "在抖音或小红书点分享、复制链接，回到菜单点右上角 + 号，把链接或整段分享文案粘进来，点「识别并添加」就会自动识别菜名和分类，并把原视频、封面（图文是全部图片）下载存进当前菜单，原文删了也能看。识别失败会保留文字版，可先保存再手动补视频。也可以手动添加，填菜名和分类就行。",
   },
   {
     q: "家人怎么加入共享？",
@@ -7192,6 +7383,18 @@ function DetailSection({
   );
 }
 
+// 分享文案里的小红书/抖音链接（有链接就走服务端自动识别下载）
+function supportedShareUrl(text: string): string | null {
+  const m = text.match(/https?:\/\/[^\s，。！？、）】"']+/);
+  if (!m) return null;
+  const url = m[0].replace(/[.,;]+$/, "");
+  return /(^|\.)(xhslink\.com|xiaohongshu\.com|douyin\.com|iesdouyin\.com)(\/|$|:)/.test(
+    url.replace(/^https?:\/\//, ""),
+  )
+    ? url
+    : null;
+}
+
 /* ---------------- 添加 / 编辑抽屉 ---------------- */
 
 function EditorSheet({
@@ -7219,6 +7422,8 @@ function EditorSheet({
   const [mode, setMode] = useState<"auto" | "manual">("auto");
   const [recognized, setRecognized] = useState(false);
   const [autoError, setAutoError] = useState("");
+  // 链接加入后台识别队列中（只等入队这一下，下载识别在后台跑，不让人等）
+  const [enqueueing, setEnqueueing] = useState(false);
   const lastRecognizedText = useRef("");
   const [rawText, setRawText] = useState("");
   const [name, setName] = useState(dish?.name ?? "");
@@ -7311,20 +7516,61 @@ function EditorSheet({
     return a;
   };
 
-  const recognize = () => {
-    if (!rawText.trim()) {
-      setAutoError("先把抖音 / 小红书的分享文案粘进来");
-      return;
-    }
-    const a = analyzeShareText(rawText);
-    if (!a.name) {
-      setAutoError("没识别出菜名，换段文案试试，或切到手动添加");
-      return;
-    }
+  // 只按文字识别（无链接，或链接识别失败时保留文字版可手动补）
+  const recognizeTextOnly = (text: string): boolean => {
+    const a = analyzeShareText(text);
+    if (!a.name) return false;
     applyAnalysis(a);
     setRecognized(true);
-    lastRecognizedText.current = rawText;
+    lastRecognizedText.current = text;
+    return true;
+  };
+
+  // 有小红书/抖音链接：加入后台识别队列就立刻关抽屉返回，不让人等下载；
+  // 首页出现识别中占位卡，好了静默变成正式菜，可马上粘贴下一条排队。
+  // 入队本身失败（链接不对等）才留在抽屉里提示，并退回文字识别。
+  const recognize = async (textOverride?: string) => {
+    const text = textOverride ?? rawText;
+    if (!text.trim()) {
+      setAutoError("先把抖音 / 小红书的分享文案或链接粘进来");
+      return;
+    }
+    if (!supportedShareUrl(text)) {
+      if (!recognizeTextOnly(text)) {
+        setAutoError("没识别出菜名，换段文案试试，或切到手动添加");
+      } else {
+        setAutoError("");
+      }
+      return;
+    }
+    if (enqueueing) return;
+    setEnqueueing(true);
     setAutoError("");
+    try {
+      const result = await api.enqueue_import({
+        raw_text: text.slice(0, 4000),
+        ...(menuId != null ? { menu_id: menuId } : {}),
+      });
+      const menuName =
+        menus.find((m) => m.id === (result.job?.menu_id ?? menuId))?.name ??
+        "";
+      setNotice(
+        result.already_exists
+          ? `「${result.dish_name}」已经在菜单里了`
+          : `已加入后台识别${menuName ? `（${menuName}）` : ""}，好了自动出现在列表里，可继续粘贴下一条`,
+      );
+      invalidate();
+      onClose();
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "加入识别队列失败";
+      if (recognizeTextOnly(text)) {
+        setAutoError(`${message}。已按文字识别填好，可先保存，视频之后手动补`);
+      } else {
+        setAutoError(`${message}。换段带标题的文案试试，或切到手动添加`);
+      }
+    } finally {
+      setEnqueueing(false);
+    }
   };
 
   // 点「粘贴」读剪贴板填入；读不到（权限/空剪贴板）就提示长按输入框粘贴
@@ -7335,6 +7581,8 @@ function EditorSheet({
       setRawText(text);
       setAutoError("");
       if (text !== lastRecognizedText.current) setRecognized(false);
+      // 粘进来的带小红书/抖音链接就直接自动识别添加，不用再点按钮
+      if (supportedShareUrl(text)) void recognize(text);
     } catch {
       setAutoError("没读到剪贴板，长按输入框粘贴");
     }
@@ -7516,9 +7764,18 @@ function EditorSheet({
   });
 
   const submit = () => {
+    if (enqueueing) return;
     if (!isEdit && mode === "auto") {
       if (!rawText.trim() && !name.trim()) {
-        setAutoError("先粘贴分享文案，点「识别并填好」");
+        setAutoError("先粘贴分享文案或链接，点「识别并添加」");
+        return;
+      }
+      // 粘了链接直接点保存也自动识别下载添加，不用先点识别
+      if (
+        supportedShareUrl(rawText) &&
+        rawText !== lastRecognizedText.current
+      ) {
+        void recognize();
         return;
       }
       // 粘了文案直接点保存也自动分析，不用先点识别
@@ -7545,7 +7802,7 @@ function EditorSheet({
         return;
       }
       if (!name.trim()) {
-        setAutoError("先粘贴分享文案，点「识别并填好」");
+        setAutoError("先粘贴分享文案或链接，点「识别并添加」");
         return;
       }
     }
@@ -7969,7 +8226,7 @@ function EditorSheet({
       <button
         type="button"
         aria-label="关闭编辑"
-        disabled={save.isPending}
+        disabled={save.isPending || enqueueing}
         onClick={onClose}
         className="absolute inset-0 h-full w-full cursor-default"
       />
@@ -7983,7 +8240,7 @@ function EditorSheet({
           <button
             type="button"
             aria-label="取消"
-            disabled={save.isPending}
+            disabled={save.isPending || enqueueing}
             onClick={onClose}
             className="rounded-full bg-[#F5F5F7] px-4 py-2 text-sm font-medium text-[#636366] disabled:opacity-40"
           >
@@ -7995,11 +8252,11 @@ function EditorSheet({
           <button
             type="button"
             aria-label="保存菜品"
-            disabled={save.isPending}
+            disabled={save.isPending || enqueueing}
             onClick={submit}
             className="rounded-full bg-[#1C1C1E] px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
           >
-            {save.isPending ? "保存中" : "保存"}
+            {enqueueing ? "加入中" : save.isPending ? "保存中" : "保存"}
           </button>
         </div>
 
@@ -8059,7 +8316,7 @@ function EditorSheet({
           ) : mode === "auto" ? (
             <>
               <FieldGroup
-                title="粘贴抖音 / 小红书分享文案"
+                title="粘贴抖音 / 小红书分享文案或链接"
                 action={
                   <button
                     type="button"
@@ -8083,7 +8340,7 @@ function EditorSheet({
                       setRecognized(false);
                     }
                   }}
-                  placeholder="把整段分享文案粘进来…"
+                  placeholder="把整段分享文案或链接粘进来，自动识别添加，原视频和封面一起存好…"
                   rows={4}
                   className="block w-full resize-none rounded-[18px] bg-[#F5F5F7] px-5 py-[14px] text-[15px] leading-[1.5] placeholder:text-[#AEAEB2]"
                 />
@@ -8093,13 +8350,21 @@ function EditorSheet({
               </FieldGroup>
               <button
                 type="button"
-                aria-label="识别并填好"
-                onClick={recognize}
-                className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-[#1C1C1E] py-3.5 text-[16px] font-semibold text-white active:opacity-80"
+                aria-label="后台识别添加"
+                disabled={enqueueing}
+                onClick={() => void recognize()}
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-[#1C1C1E] py-3.5 text-[16px] font-semibold text-white active:opacity-80 disabled:opacity-60"
               >
-                <Sparkles size={18} aria-hidden />
-                识别并填好
+                {enqueueing ? (
+                  <LoaderCircle size={18} className="animate-spin" aria-hidden />
+                ) : (
+                  <Sparkles size={18} aria-hidden />
+                )}
+                {enqueueing ? "加入中…" : "后台识别添加"}
               </button>
+              <p className="mt-3 text-center text-[13px] text-[#8E8E93]">
+                点了立刻返回，视频、封面、食材、做法在后台自动识别存好，可连续粘贴多条排队
+              </p>
               {renderMenuField(false)}
 
               {recognized && (
@@ -8136,7 +8401,7 @@ function EditorSheet({
               )}
               {recognized && renderImagesField(false)}
               <p className="mt-7 text-center text-sm text-[#AEAEB2]">
-                {recognized ? "不用手写，点保存就行" : "粘贴后点识别，菜名和分类自动填好"}
+                {recognized ? "不用手写，点保存就行" : "粘贴链接点后台识别，菜名分类食材做法自动填好，原视频封面一起存"}
               </p>
             </>
           ) : (
