@@ -18,6 +18,8 @@ const DEFAULT_CATEGORIES: Record<string, string[]> = {
 
 const dishSchema = z.object({
   id: z.number(),
+  // 所属菜单 id（日常菜单 / 减脂菜单…，list_menus 查全部菜单）
+  menu_id: z.number(),
   name: z.string(),
   source: sourceEnum,
   url: z.string().nullable(),
@@ -48,6 +50,13 @@ const shoppingItemSchema = z.object({
   source: z.string(),
   auto: z.boolean(),
   checked: z.boolean(),
+});
+
+const menuSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  sort: z.number(),
+  dish_count: z.number(),
 });
 
 const categorySchema = z.object({
@@ -106,6 +115,7 @@ async function toDish(ctx: Ctx, row: DishRow): Promise<z.infer<typeof dishSchema
   ).filter((u): u is string => u != null);
   return {
     id: row.id,
+    menu_id: row.menuId,
     name: row.name,
     source: row.source,
     url: row.url,
@@ -158,6 +168,52 @@ async function ensureSeeded(ctx: Ctx): Promise<void> {
     .insert(schema.meta)
     .values({ key: "categories_seeded", value: "1" })
     .onConflictDoNothing();
+}
+
+/* ---------------- 菜单切换：日常 / 减脂…多份菜单互不混 ---------------- */
+
+type MenuRow = typeof schema.menus.$inferSelect;
+
+async function menuRows(ctx: Ctx): Promise<MenuRow[]> {
+  const db = ctx.db<typeof schema>();
+  return db
+    .select()
+    .from(schema.menus)
+    .orderBy(asc(schema.menus.sort), asc(schema.menus.id));
+}
+
+// 解析要用的菜单：传了 menu_id 就校验存在；没传用第一份菜单（日常菜单）。
+// 一份菜单都没有时（异常兜底）建一份「日常菜单」，保证永远有菜单可用。
+async function resolveMenuId(
+  ctx: Ctx,
+  menuId: number | undefined,
+): Promise<number> {
+  const rows = await menuRows(ctx);
+  if (menuId != null) {
+    if (!rows.some((m) => m.id === menuId)) throw new Error("这个菜单不存在了");
+    return menuId;
+  }
+  const first = rows[0];
+  if (first) return first.id;
+  const db = ctx.db<typeof schema>();
+  const [created] = await db
+    .insert(schema.menus)
+    .values({ name: "日常菜单", sort: 0 })
+    .returning();
+  if (!created) throw new Error("保存失败，请重试");
+  return created.id;
+}
+
+async function toMenu(
+  ctx: Ctx,
+  row: MenuRow,
+): Promise<z.infer<typeof menuSchema>> {
+  const db = ctx.db<typeof schema>();
+  const dishes = await db
+    .select({ id: schema.dishes.id })
+    .from(schema.dishes)
+    .where(eq(schema.dishes.menuId, row.id));
+  return { id: row.id, name: row.name, sort: row.sort, dish_count: dishes.length };
 }
 
 // 自动分析分享文案：清洗菜名并推断来源/链接/餐次/类型/标签/主食材。
@@ -454,6 +510,8 @@ async function deleteBlobs(ctx: Ctx, keys: (string | null | undefined)[]): Promi
 }
 
 const dishFields = {
+  // 所属菜单 id（list_menus 查）；add_dish 不传进第一份菜单，update_dish 传了即把菜移到那份菜单
+  menu_id: z.number().int().positive().optional(),
   name: z.string().trim().max(120).optional(),
   raw_text: z.string().max(4000).optional(),
   source: sourceEnum.optional(),
@@ -627,6 +685,7 @@ async function ensureCookLogsBackfilled(ctx: Ctx): Promise<void> {
   for (const dish of dishRows) {
     for (let i = 0; i < dish.doneCount; i++) {
       rows.push({
+        menuId: dish.menuId,
         dishId: dish.id,
         dishName: dish.name,
         mainIngredient: dish.mainIngredient,
@@ -647,13 +706,24 @@ async function ensureCookLogsBackfilled(ctx: Ctx): Promise<void> {
     .onConflictDoNothing();
 }
 
-async function allCookLogs(ctx: Ctx): Promise<CookLogRow[]> {
+// 做菜记录：传 menuId 只取那份菜单的（回顾/月报统计只看当前菜单），不传取全部
+async function allCookLogs(
+  ctx: Ctx,
+  menuId?: number,
+): Promise<CookLogRow[]> {
   await ensureCookLogsBackfilled(ctx);
   const db = ctx.db<typeof schema>();
-  return db
-    .select()
-    .from(schema.cookLogs)
-    .orderBy(desc(schema.cookLogs.createdAt), desc(schema.cookLogs.id));
+  const query = db.select().from(schema.cookLogs);
+  const rows =
+    menuId != null
+      ? await query
+          .where(eq(schema.cookLogs.menuId, menuId))
+          .orderBy(desc(schema.cookLogs.createdAt), desc(schema.cookLogs.id))
+      : await query.orderBy(
+          desc(schema.cookLogs.createdAt),
+          desc(schema.cookLogs.id),
+        );
+  return rows;
 }
 
 // 服务端兜底的「今天」按上海时间算（客户端会传本地日期，一般用不上）
@@ -717,19 +787,164 @@ async function toCookLog(
 }
 
 export const Actions = {
+  list_menus: defineAction({
+    description:
+      "列出全部菜单（日常菜单、减脂菜单…）及每份菜单的菜品道数，顺序即首页标题下拉里的顺序。",
+    request: z.object({}),
+    response: z.object({ menus: z.array(menuSchema) }),
+    async handler(ctx) {
+      await resolveMenuId(ctx, undefined);
+      const rows = await menuRows(ctx);
+      return { menus: await Promise.all(rows.map((r) => toMenu(ctx, r))) };
+    },
+  }),
+
+  add_menu: defineAction({
+    description: "新建一份菜单（如减脂菜单），建好后可切换过去往里加菜。",
+    request: z.object({
+      name: z.string().trim().min(1, "菜单名不能为空").max(30),
+    }),
+    response: z.object({ menu: menuSchema }),
+    async handler(ctx, args) {
+      requireOwner(ctx);
+      const rows = await menuRows(ctx);
+      if (rows.some((m) => m.name === args.name)) {
+        throw new Error(`「${args.name}」已经有了`);
+      }
+      const db = ctx.db<typeof schema>();
+      const [inserted] = await db
+        .insert(schema.menus)
+        .values({
+          name: args.name,
+          sort: rows.reduce((max, m) => Math.max(max, m.sort), -1) + 1,
+        })
+        .returning();
+      if (!inserted) throw new Error("保存失败，请重试");
+      ctx.invalidateQueries();
+      return { menu: await toMenu(ctx, inserted) };
+    },
+  }),
+
+  rename_menu: defineAction({
+    description: "给一份菜单改名，里面的菜不受影响。",
+    request: z.object({
+      id: z.number().int().positive(),
+      name: z.string().trim().min(1, "菜单名不能为空").max(30),
+    }),
+    response: z.object({ menu: menuSchema }),
+    async handler(ctx, args) {
+      requireOwner(ctx);
+      const rows = await menuRows(ctx);
+      const menu = rows.find((m) => m.id === args.id);
+      if (!menu) throw new Error("这个菜单不存在了");
+      if (rows.some((m) => m.id !== args.id && m.name === args.name)) {
+        throw new Error(`「${args.name}」已经有了`);
+      }
+      const db = ctx.db<typeof schema>();
+      const [updated] = await db
+        .update(schema.menus)
+        .set({ name: args.name })
+        .where(eq(schema.menus.id, args.id))
+        .returning();
+      if (!updated) throw new Error("保存失败，请重试");
+      ctx.invalidateQueries();
+      return { menu: await toMenu(ctx, updated) };
+    },
+  }),
+
+  delete_menu: defineAction({
+    description:
+      "删除一份菜单：里面的菜、一周排菜、买菜清单和做菜记录移到剩下的第一份菜单，菜不会被删。只剩一份菜单时不能删。",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({
+      ok: z.literal(true),
+      moved_dish_count: z.number(),
+      moved_to: z.object({ id: z.number(), name: z.string() }),
+    }),
+    async handler(
+      ctx,
+      args,
+    ): Promise<{
+      ok: true;
+      moved_dish_count: number;
+      moved_to: { id: number; name: string };
+    }> {
+      requireOwner(ctx);
+      const rows = await menuRows(ctx);
+      const menu = rows.find((m) => m.id === args.id);
+      if (!menu) throw new Error("这个菜单不存在了");
+      const target = rows.find((m) => m.id !== args.id);
+      if (!target) throw new Error("至少保留一个菜单");
+      const db = ctx.db<typeof schema>();
+      const movedDishes = await db
+        .select({ id: schema.dishes.id })
+        .from(schema.dishes)
+        .where(eq(schema.dishes.menuId, args.id));
+      await db
+        .update(schema.dishes)
+        .set({ menuId: target.id, updatedAt: new Date() })
+        .where(eq(schema.dishes.menuId, args.id));
+      // 一周排菜：目标菜单同一位置已有排菜的，被移的那格让位删掉，其余整格移过去
+      const targetSlots = await db
+        .select()
+        .from(schema.weekPlan)
+        .where(eq(schema.weekPlan.menuId, target.id));
+      const taken = new Set(
+        targetSlots.map((s) => `${s.planDate}|${s.meal}`),
+      );
+      const movingSlots = await db
+        .select()
+        .from(schema.weekPlan)
+        .where(eq(schema.weekPlan.menuId, args.id));
+      for (const slot of movingSlots) {
+        if (taken.has(`${slot.planDate}|${slot.meal}`)) {
+          await db
+            .delete(schema.weekPlan)
+            .where(eq(schema.weekPlan.id, slot.id));
+        }
+      }
+      await db
+        .update(schema.weekPlan)
+        .set({ menuId: target.id })
+        .where(eq(schema.weekPlan.menuId, args.id));
+      await db
+        .update(schema.shoppingItems)
+        .set({ menuId: target.id })
+        .where(eq(schema.shoppingItems.menuId, args.id));
+      await db
+        .update(schema.cookLogs)
+        .set({ menuId: target.id })
+        .where(eq(schema.cookLogs.menuId, args.id));
+      await db.delete(schema.menus).where(eq(schema.menus.id, args.id));
+      ctx.invalidateQueries();
+      return {
+        ok: true,
+        moved_dish_count: movedDishes.length,
+        moved_to: { id: target.id, name: target.name },
+      };
+    },
+  }),
+
   list_dishes: defineAction({
-    description: "列出菜单里的全部菜品（最新在前），含分类、来源、状态与封面。",
+    description:
+      "列出菜品（最新在前），含所属菜单 menu_id、分类、来源、状态与封面；传 menu_id 只看那份菜单，不传看全部。",
     request: z.object({
       query: z.string().max(100).optional(),
+      menu_id: z.number().int().positive().optional(),
     }),
     response: z.object({ dishes: z.array(dishSchema) }),
     async handler(ctx, args) {
       await ensureSeeded(ctx);
+      if (args.menu_id != null) await resolveMenuId(ctx, args.menu_id);
       const db = ctx.db<typeof schema>();
-      const rows = await db
+      const allRows = await db
         .select()
         .from(schema.dishes)
         .orderBy(desc(schema.dishes.createdAt), desc(schema.dishes.id));
+      const rows =
+        args.menu_id != null
+          ? allRows.filter((r) => r.menuId === args.menu_id)
+          : allRows;
       const q = args.query?.trim().toLowerCase();
       const filtered = q
         ? rows.filter((r) =>
@@ -745,10 +960,11 @@ export const Actions = {
 
   add_dish: defineAction({
     description:
-      "把一道菜记进菜单：传抖音/小红书分享文案 raw_text 会自动分析——清洗出干净菜名并推断来源、链接、餐次、类型、标签、主食材，未传的字段自动填好；也可逐字段填写。图文笔记把全部图片传 images 多图数组（每项 $file），第一张作封面、详情页全部显示。绝不要把整段分享文案当菜名传。",
+      "把一道菜记进菜单：传 menu_id 指定记进哪份菜单（日常/减脂…，list_menus 查），不传进第一份菜单。传抖音/小红书分享文案 raw_text 会自动分析——清洗出干净菜名并推断来源、链接、餐次、类型、标签、主食材，未传的字段自动填好；也可逐字段填写。图文笔记把全部图片传 images 多图数组（每项 $file），第一张作封面、详情页全部显示。绝不要把整段分享文案当菜名传。",
     request: z.object(dishFields),
     response: z.object({ dish: dishSchema }),
     async handler(ctx, args) {
+      requireOwner(ctx);
       await ensureSeeded(ctx);
       const db = ctx.db<typeof schema>();
       // 自动分析：raw_text 优先；若 name 本身是整段分享文案（含链接/口令标记），也按文案分析，绝不整段当菜名存
@@ -788,9 +1004,11 @@ export const Actions = {
       if (args.cover) imageKeys.unshift(await storeCover(ctx, args.cover));
       const coverKey = imageKeys[0] ?? null;
       const video = args.video ? await storeVideo(ctx, args.video) : null;
+      const menuId = await resolveMenuId(ctx, args.menu_id);
       const [inserted] = await db
         .insert(schema.dishes)
         .values({
+          menuId,
           name,
           source: args.source ?? analysis?.source ?? "other",
           url: args.url !== undefined ? args.url || null : (analysis?.url ?? null),
@@ -822,7 +1040,7 @@ export const Actions = {
   }),
 
   update_dish: defineAction({
-    description: "修改一道菜的任意字段（分类、状态、做过次数、食材、做法等），只传要改的字段；images 多图数组（每项 $file）整组替换全部图片、第一张作封面，给图文笔记补挂全部图片就传它。",
+    description: "修改一道菜的任意字段（分类、状态、做过次数、食材、做法等），只传要改的字段；传 menu_id 把菜移到另一份菜单；images 多图数组（每项 $file）整组替换全部图片、第一张作封面，给图文笔记补挂全部图片就传它。",
     request: z.object({
       id: z.number().int().positive(),
       ...dishFields,
@@ -831,6 +1049,7 @@ export const Actions = {
     }),
     response: z.object({ dish: dishSchema }),
     async handler(ctx, args) {
+      requireOwner(ctx);
       const db = ctx.db<typeof schema>();
       const [existing] = await db
         .select()
@@ -839,6 +1058,9 @@ export const Actions = {
         .limit(1);
       if (!existing) throw new Error("这道菜不存在了");
       const patch: Partial<DishRow> = { updatedAt: new Date() };
+      if (args.menu_id !== undefined) {
+        patch.menuId = await resolveMenuId(ctx, args.menu_id);
+      }
       if (args.name !== undefined) {
         if (!args.name.trim()) throw new Error("菜名不能为空");
         patch.name = args.name.trim();
@@ -891,6 +1113,20 @@ export const Actions = {
         .where(eq(schema.dishes.id, args.id))
         .returning();
       if (!updated) throw new Error("保存失败，请重试");
+      // 菜移到另一份菜单后，它在旧菜单一周排菜里的位置清掉，不留空占位
+      if (patch.menuId !== undefined && patch.menuId !== existing.menuId) {
+        const slots = await db
+          .select()
+          .from(schema.weekPlan)
+          .where(eq(schema.weekPlan.dishId, args.id));
+        for (const slot of slots) {
+          if (slot.menuId !== patch.menuId) {
+            await db
+              .delete(schema.weekPlan)
+              .where(eq(schema.weekPlan.id, slot.id));
+          }
+        }
+      }
       // 图片/视频被替换或移除后，不再被引用的旧文件一并删掉
       await deleteBlobs(ctx, [
         ...(newImageKeys
@@ -929,6 +1165,7 @@ export const Actions = {
       newly_unlocked: z.array(z.string()),
     }),
     async handler(ctx, args) {
+      requireOwner(ctx);
       const db = ctx.db<typeof schema>();
       const [dish] = await db
         .select()
@@ -948,9 +1185,11 @@ export const Actions = {
         if (args.cooked_date > fallback.date)
           throw new Error("还没到那天呢，日期选今天或以前");
       }
-      const before = computeReview(await allCookLogs(ctx));
+      // 经验/等级按这道菜所属菜单算，和回顾页只看当前菜单的口径一致
+      const before = computeReview(await allCookLogs(ctx, dish.menuId));
       const photoKey = args.photo ? await storeCover(ctx, args.photo) : null;
       await db.insert(schema.cookLogs).values({
+        menuId: dish.menuId,
         dishId: dish.id,
         dishName: dish.name,
         mainIngredient: dish.mainIngredient,
@@ -972,7 +1211,7 @@ export const Actions = {
         .where(eq(schema.dishes.id, dish.id))
         .returning();
       if (!updated) throw new Error("保存失败，请重试");
-      const after = computeReview(await allCookLogs(ctx));
+      const after = computeReview(await allCookLogs(ctx, dish.menuId));
       ctx.invalidateQueries();
       return {
         dish: await toDish(ctx, updated),
@@ -997,6 +1236,7 @@ export const Actions = {
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({ dish: dishSchema }),
     async handler(ctx, args) {
+      requireOwner(ctx);
       const db = ctx.db<typeof schema>();
       const [dish] = await db
         .select()
@@ -1007,6 +1247,7 @@ export const Actions = {
       await ensureCookLogsBackfilled(ctx);
       const now = shanghaiNow();
       await db.insert(schema.cookLogs).values({
+        menuId: dish.menuId,
         dishId: dish.id,
         dishName: dish.name,
         mainIngredient: dish.mainIngredient,
@@ -1035,8 +1276,10 @@ export const Actions = {
 
   get_review: defineAction({
     description:
-      "回顾数据：厨艺等级与经验进度、成就徽章（含进度）、开火日历（每天做了几次）、最近做菜记录。历史做过次数首次调用时迁移成记录计入经验。",
-    request: z.object({}),
+      "回顾数据：厨艺等级与经验进度、成就徽章（含进度）、开火日历（每天做了几次）、最近做菜记录。传 menu_id 只看那份菜单的统计，不传看全部。历史做过次数首次调用时迁移成记录计入经验。",
+    request: z.object({
+      menu_id: z.number().int().positive().optional(),
+    }),
     response: z.object({
       exp: z.number(),
       level: z.number(),
@@ -1053,8 +1296,9 @@ export const Actions = {
       calendar: z.array(z.object({ date: z.string(), count: z.number() })),
       recent_logs: z.array(cookLogSchema),
     }),
-    async handler(ctx) {
-      const logs = await allCookLogs(ctx);
+    async handler(ctx, args) {
+      if (args.menu_id != null) await resolveMenuId(ctx, args.menu_id);
+      const logs = await allCookLogs(ctx, args.menu_id);
       const review = computeReview(logs);
       const byDate = new Map<string, number>();
       for (const log of logs) {
@@ -1078,6 +1322,7 @@ export const Actions = {
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({ ok: z.literal(true) }),
     async handler(ctx, args): Promise<{ ok: true }> {
+      requireOwner(ctx);
       const db = ctx.db<typeof schema>();
       const [log] = await db
         .select()
@@ -1127,6 +1372,7 @@ export const Actions = {
     }),
     response: z.object({ dish: dishSchema }),
     async handler(ctx, args) {
+      requireOwner(ctx);
       const db = ctx.db<typeof schema>();
       const [existing] = await db
         .select()
@@ -1164,6 +1410,7 @@ export const Actions = {
     request: z.object({}),
     response: z.object({ repaired: z.number() }),
     async handler(ctx) {
+      requireOwner(ctx);
       await ensureSeeded(ctx);
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.dishes);
@@ -1200,6 +1447,7 @@ export const Actions = {
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({ ok: z.literal(true) }),
     async handler(ctx, args): Promise<{ ok: true }> {
+      requireOwner(ctx);
       const db = ctx.db<typeof schema>();
       const [existing] = await db
         .select()
@@ -1260,6 +1508,7 @@ export const Actions = {
     }),
     response: z.object({ category: categorySchema }),
     async handler(ctx, args) {
+      requireOwner(ctx);
       await ensureSeeded(ctx);
       const db = ctx.db<typeof schema>();
       const existing = await db
@@ -1298,6 +1547,7 @@ export const Actions = {
     }),
     response: z.object({ ok: z.literal(true) }),
     async handler(ctx, args): Promise<{ ok: true }> {
+      requireOwner(ctx);
       const db = ctx.db<typeof schema>();
       const [cat] = await db
         .select()
@@ -1329,6 +1579,7 @@ export const Actions = {
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({ ok: z.literal(true) }),
     async handler(ctx, args): Promise<{ ok: true }> {
+      requireOwner(ctx);
       const db = ctx.db<typeof schema>();
       const [cat] = await db
         .select()
@@ -1347,9 +1598,10 @@ export const Actions = {
 
   get_week_plan: defineAction({
     description:
-      "取某一周（start_date 为周一，YYYY-MM-DD）的排菜：每天午餐/晚餐各排了哪道菜。",
+      "取某一周（start_date 为周一，YYYY-MM-DD）的排菜：每天午餐/晚餐各排了哪道菜。传 menu_id 看那份菜单的排菜，不传看第一份菜单。",
     request: z.object({
       start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "日期格式不对"),
+      menu_id: z.number().int().positive().optional(),
     }),
     response: z.object({
       slots: z.array(
@@ -1361,6 +1613,7 @@ export const Actions = {
       ),
     }),
     async handler(ctx, args) {
+      const menuId = await resolveMenuId(ctx, args.menu_id);
       const db = ctx.db<typeof schema>();
       const end = addDays(args.start_date, 7);
       const rows = await db
@@ -1368,6 +1621,7 @@ export const Actions = {
         .from(schema.weekPlan)
         .where(
           and(
+            eq(schema.weekPlan.menuId, menuId),
             gte(schema.weekPlan.planDate, args.start_date),
             lt(schema.weekPlan.planDate, end),
           ),
@@ -1385,20 +1639,24 @@ export const Actions = {
 
   set_week_plan: defineAction({
     description:
-      "给某天某餐排一道菜（dish_id 为 null 表示清空这个位置），同一位置重复排会替换。",
+      "给某天某餐排一道菜（dish_id 为 null 表示清空这个位置），同一位置重复排会替换。传 menu_id 排那份菜单的一周，不传排第一份菜单；菜必须属于那份菜单。",
     request: z.object({
       plan_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "日期格式不对"),
       meal: z.enum(["午餐", "晚餐"]),
       dish_id: z.number().int().positive().nullable(),
+      menu_id: z.number().int().positive().optional(),
     }),
     response: z.object({ ok: z.literal(true) }),
     async handler(ctx, args): Promise<{ ok: true }> {
+      requireOwner(ctx);
+      const menuId = await resolveMenuId(ctx, args.menu_id);
       const db = ctx.db<typeof schema>();
       if (args.dish_id == null) {
         await db
           .delete(schema.weekPlan)
           .where(
             and(
+              eq(schema.weekPlan.menuId, menuId),
               eq(schema.weekPlan.planDate, args.plan_date),
               eq(schema.weekPlan.meal, args.meal),
             ),
@@ -1410,15 +1668,21 @@ export const Actions = {
           .where(eq(schema.dishes.id, args.dish_id))
           .limit(1);
         if (!dish) throw new Error("这道菜不存在了");
+        if (dish.menuId !== menuId) throw new Error("这道菜不在这个菜单里");
         await db
           .insert(schema.weekPlan)
           .values({
+            menuId,
             planDate: args.plan_date,
             meal: args.meal,
             dishId: args.dish_id,
           })
           .onConflictDoUpdate({
-            target: [schema.weekPlan.planDate, schema.weekPlan.meal],
+            target: [
+              schema.weekPlan.menuId,
+              schema.weekPlan.planDate,
+              schema.weekPlan.meal,
+            ],
             set: { dishId: args.dish_id },
           });
       }
@@ -1428,14 +1692,19 @@ export const Actions = {
   }),
 
   list_shopping: defineAction({
-    description: "列出买菜清单（未买的在前），含来源菜名和是否已买。",
-    request: z.object({}),
+    description:
+      "列出买菜清单（未买的在前），含来源菜名和是否已买。传 menu_id 看那份菜单的清单，不传看第一份菜单。",
+    request: z.object({
+      menu_id: z.number().int().positive().optional(),
+    }),
     response: z.object({ items: z.array(shoppingItemSchema) }),
-    async handler(ctx) {
+    async handler(ctx, args) {
+      const menuId = await resolveMenuId(ctx, args.menu_id);
       const db = ctx.db<typeof schema>();
       const rows = await db
         .select()
         .from(schema.shoppingItems)
+        .where(eq(schema.shoppingItems.menuId, menuId))
         .orderBy(
           asc(schema.shoppingItems.checked),
           asc(schema.shoppingItems.id),
@@ -1446,15 +1715,18 @@ export const Actions = {
 
   generate_shopping: defineAction({
     description:
-      "按某一周（start_date 为周一）排好的菜合并食材生成买菜清单：同名食材合并、标注用在哪道菜；已勾选和手动加的不动。",
+      "按某一周（start_date 为周一）排好的菜合并食材生成买菜清单：同名食材合并、标注用在哪道菜；已勾选和手动加的不动。传 menu_id 按那份菜单的一周排菜生成，不传按第一份菜单。",
     request: z.object({
       start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "日期格式不对"),
+      menu_id: z.number().int().positive().optional(),
     }),
     response: z.object({
       items: z.array(shoppingItemSchema),
       dish_count: z.number(),
     }),
     async handler(ctx, args) {
+      requireOwner(ctx);
+      const menuId = await resolveMenuId(ctx, args.menu_id);
       const db = ctx.db<typeof schema>();
       const end = addDays(args.start_date, 7);
       const slots = await db
@@ -1462,6 +1734,7 @@ export const Actions = {
         .from(schema.weekPlan)
         .where(
           and(
+            eq(schema.weekPlan.menuId, menuId),
             gte(schema.weekPlan.planDate, args.start_date),
             lt(schema.weekPlan.planDate, end),
           ),
@@ -1479,8 +1752,11 @@ export const Actions = {
           merged.get(name)?.add(dish.name);
         }
       }
-      // 清掉旧的自动未勾选项，已勾选/手动保留；同名已存在的跳过
-      const existing = await db.select().from(schema.shoppingItems);
+      // 清掉这份菜单旧的自动未勾选项，已勾选/手动保留；同名已存在的跳过
+      const existing = await db
+        .select()
+        .from(schema.shoppingItems)
+        .where(eq(schema.shoppingItems.menuId, menuId));
       for (const item of existing) {
         if (item.auto === 1 && item.checked === 0) {
           await db
@@ -1496,6 +1772,7 @@ export const Actions = {
       const inserts = [...merged.entries()]
         .filter(([name]) => !keepNames.has(name))
         .map(([name, sources]) => ({
+          menuId,
           name,
           source: [...sources].join("、"),
           auto: 1,
@@ -1506,6 +1783,7 @@ export const Actions = {
       const rows = await db
         .select()
         .from(schema.shoppingItems)
+        .where(eq(schema.shoppingItems.menuId, menuId))
         .orderBy(
           asc(schema.shoppingItems.checked),
           asc(schema.shoppingItems.id),
@@ -1516,12 +1794,19 @@ export const Actions = {
   }),
 
   add_shopping_item: defineAction({
-    description: "手动往买菜清单加一样东西。",
-    request: z.object({ name: z.string().trim().min(1).max(60) }),
+    description:
+      "手动往买菜清单加一样东西。传 menu_id 加进那份菜单的清单，不传加进第一份菜单。",
+    request: z.object({
+      name: z.string().trim().min(1).max(60),
+      menu_id: z.number().int().positive().optional(),
+    }),
     response: z.object({ items: z.array(shoppingItemSchema) }),
     async handler(ctx, args) {
+      requireOwner(ctx);
+      const menuId = await resolveMenuId(ctx, args.menu_id);
       const db = ctx.db<typeof schema>();
       await db.insert(schema.shoppingItems).values({
+        menuId,
         name: args.name,
         source: "",
         auto: 0,
@@ -1530,6 +1815,7 @@ export const Actions = {
       const rows = await db
         .select()
         .from(schema.shoppingItems)
+        .where(eq(schema.shoppingItems.menuId, menuId))
         .orderBy(
           asc(schema.shoppingItems.checked),
           asc(schema.shoppingItems.id),
@@ -1547,6 +1833,7 @@ export const Actions = {
     }),
     response: z.object({ ok: z.literal(true) }),
     async handler(ctx, args): Promise<{ ok: true }> {
+      requireOwner(ctx);
       const db = ctx.db<typeof schema>();
       await db
         .update(schema.shoppingItems)
@@ -1562,6 +1849,7 @@ export const Actions = {
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({ ok: z.literal(true) }),
     async handler(ctx, args): Promise<{ ok: true }> {
+      requireOwner(ctx);
       const db = ctx.db<typeof schema>();
       await db
         .delete(schema.shoppingItems)
@@ -1572,14 +1860,24 @@ export const Actions = {
   }),
 
   clear_checked_shopping: defineAction({
-    description: "清掉买菜清单里已勾选（买好了）的东西。",
-    request: z.object({}),
+    description:
+      "清掉买菜清单里已勾选（买好了）的东西。传 menu_id 只清那份菜单的清单，不传清第一份菜单。",
+    request: z.object({
+      menu_id: z.number().int().positive().optional(),
+    }),
     response: z.object({ ok: z.literal(true) }),
-    async handler(ctx): Promise<{ ok: true }> {
+    async handler(ctx, args): Promise<{ ok: true }> {
+      requireOwner(ctx);
+      const menuId = await resolveMenuId(ctx, args.menu_id);
       const db = ctx.db<typeof schema>();
       await db
         .delete(schema.shoppingItems)
-        .where(eq(schema.shoppingItems.checked, 1));
+        .where(
+          and(
+            eq(schema.shoppingItems.menuId, menuId),
+            eq(schema.shoppingItems.checked, 1),
+          ),
+        );
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -1587,9 +1885,10 @@ export const Actions = {
 
   get_monthly_report: defineAction({
     description:
-      "某月（month 为 YYYY-MM）的厨房月报：做了几顿、开火几天、新学几道、最常做的菜、等级经验。",
+      "某月（month 为 YYYY-MM）的厨房月报：做了几顿、开火几天、新学几道、最常做的菜、等级经验。传 menu_id 只看那份菜单的统计，不传看全部。",
     request: z.object({
       month: z.string().regex(/^\d{4}-\d{2}$/, "月份格式不对"),
+      menu_id: z.number().int().positive().optional(),
     }),
     response: z.object({
       month: z.string(),
@@ -1606,7 +1905,8 @@ export const Actions = {
       badges_total: z.number(),
     }),
     async handler(ctx, args) {
-      const logs = await allCookLogs(ctx);
+      if (args.menu_id != null) await resolveMenuId(ctx, args.menu_id);
+      const logs = await allCookLogs(ctx, args.menu_id);
       const inMonth = logs.filter(
         (l) => l.cookedDate != null && l.cookedDate.startsWith(args.month),
       );
@@ -1651,8 +1951,10 @@ export const Actions = {
 
   get_family: defineAction({
     description:
-      "家人共享状态：成员名单、家人点菜标记；邀请码只给主人看（家人扫码后凭码加入）。",
-    request: z.object({}),
+      "家人共享状态：成员名单、家人点菜标记；邀请码只给主人看（家人扫码后凭码加入）。传 menu_id 点菜标记只看那份菜单的菜。",
+    request: z.object({
+      menu_id: z.number().int().positive().optional(),
+    }),
     response: z.object({
       is_owner: z.boolean(),
       invite_code: z.string().nullable(),
@@ -1670,8 +1972,8 @@ export const Actions = {
       ),
       my_member_name: z.string().nullable(),
     }),
-    async handler(ctx) {
-      return familyState(ctx);
+    async handler(ctx, args) {
+      return familyState(ctx, args.menu_id);
     },
   }),
 
@@ -1938,6 +2240,7 @@ export const Actions = {
       ingredients: z.array(z.object({ id: z.number(), name: z.string() })),
     }),
     async handler(ctx, args) {
+      requireOwner(ctx);
       await ensureKitchenIngredients(ctx);
       const db = ctx.db<typeof schema>();
       const existing = await db.select().from(schema.kitchenIngredients);
@@ -1967,6 +2270,7 @@ export const Actions = {
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({ ok: z.literal(true) }),
     async handler(ctx, args): Promise<{ ok: true }> {
+      requireOwner(ctx);
       const db = ctx.db<typeof schema>();
       await db
         .delete(schema.kitchenIngredients)
@@ -2016,7 +2320,7 @@ function normalizeCode(code: string): string {
   return code.replace(/[\s-]/g, "").toUpperCase();
 }
 
-async function familyState(ctx: Ctx) {
+async function familyState(ctx: Ctx, menuId?: number) {
   const db = ctx.db<typeof schema>();
   const identity = viewerIdentity(ctx);
   const [invite] = await db
@@ -2033,7 +2337,11 @@ async function familyState(ctx: Ctx) {
     .from(schema.dishOrders)
     .orderBy(desc(schema.dishOrders.createdAt), desc(schema.dishOrders.id));
   const dishRows = await db.select().from(schema.dishes);
-  const dishName = new Map(dishRows.map((d) => [d.id, d.name]));
+  const dishName = new Map(
+    dishRows
+      .filter((d) => menuId == null || d.menuId === menuId)
+      .map((d) => [d.id, d.name]),
+  );
   const mine = identity.museId
     ? members.find((m) => m.museId === identity.museId)
     : undefined;

@@ -1,7 +1,20 @@
 import { integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
+// 菜单：一份菜单是一套独立的菜（日常菜单 / 减脂菜单…），首页标题下拉切换。
+// 菜、一周排菜、买菜清单、做菜记录都带 menu_id，切换后各看各的互不混。
+export const menus = sqliteTable("menus", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  sort: integer("sort").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 export const dishes = sqliteTable("dishes", {
   id: integer("id").primaryKey({ autoIncrement: true }),
+  // 所属菜单；删菜单时菜移到剩下的第一个菜单，不删菜
+  menuId: integer("menu_id").notNull().default(1),
   name: text("name").notNull(),
   source: text("source", { enum: ["douyin", "xiaohongshu", "other"] })
     .notNull()
@@ -58,6 +71,8 @@ export const categories = sqliteTable(
 // 历史迁移的旧记录没有日期（legacy=1），只计经验不进日历。
 export const cookLogs = sqliteTable("cook_logs", {
   id: integer("id").primaryKey({ autoIncrement: true }),
+  // 记录时这道菜所属的菜单快照：回顾/月报统计只看当前菜单
+  menuId: integer("menu_id").notNull().default(1),
   dishId: integer("dish_id"),
   dishName: text("dish_name").notNull(),
   mainIngredient: text("main_ingredient"),
@@ -73,11 +88,13 @@ export const cookLogs = sqliteTable("cook_logs", {
     .$defaultFn(() => new Date()),
 });
 
-// 一周菜单：某天某餐排一道菜，一天午晚各一个位置；菜删了排菜跟着清掉
+// 一周菜单：某天某餐排一道菜，一天午晚各一个位置；菜删了排菜跟着清掉。
+// 每份菜单各排各的，唯一键带 menu_id。
 export const weekPlan = sqliteTable(
   "week_plan",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
+    menuId: integer("menu_id").notNull().default(1),
     planDate: text("plan_date").notNull(),
     meal: text("meal").notNull(),
     dishId: integer("dish_id").notNull(),
@@ -86,13 +103,19 @@ export const weekPlan = sqliteTable(
       .$defaultFn(() => new Date()),
   },
   (table) => [
-    uniqueIndex("week_plan_date_meal_unique").on(table.planDate, table.meal),
+    uniqueIndex("week_plan_menu_date_meal_unique").on(
+      table.menuId,
+      table.planDate,
+      table.meal,
+    ),
   ],
 );
 
-// 买菜清单：source 是来源菜名（手动加的为空），auto=1 是按一周菜单生成的
+// 买菜清单：source 是来源菜名（手动加的为空），auto=1 是按一周菜单生成的；
+// 每份菜单一张清单，互不混。
 export const shoppingItems = sqliteTable("shopping_items", {
   id: integer("id").primaryKey({ autoIncrement: true }),
+  menuId: integer("menu_id").notNull().default(1),
   name: text("name").notNull(),
   source: text("source").notNull().default(""),
   auto: integer("auto").notNull().default(0),

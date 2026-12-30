@@ -66,6 +66,7 @@ import {
 const FIELDS = actionFields<typeof Actions>();
 
 type Dish = ApiResponse<typeof api, "list_dishes">["dishes"][number];
+type Menu = ApiResponse<typeof api, "list_menus">["menus"][number];
 type Review = ApiResponse<typeof api, "get_review">;
 type ShoppingItem = ApiResponse<typeof api, "list_shopping">["items"][number];
 type MonthlyReport = ApiResponse<typeof api, "get_monthly_report">;
@@ -401,6 +402,8 @@ type SessionView = {
   tab: Tab;
   detailId: number | null;
   mineSubPage: MineSubPage;
+  // 当前菜单（日常 / 减脂…）：刷新后停在同一份菜单
+  menuId: number | null;
   // null = 没开编辑；dishId null = 新增菜品，数字 = 编辑这道菜
   editor: { dishId: number | null } | null;
 };
@@ -443,6 +446,7 @@ function readSessionView(): SessionView | null {
       tab,
       detailId: isDishId(v.detailId) ? v.detailId : null,
       mineSubPage,
+      menuId: isDishId(v.menuId) ? v.menuId : null,
       editor,
     };
   } catch {
@@ -455,6 +459,29 @@ function saveSessionView(view: SessionView) {
     window.sessionStorage.setItem(SESSION_VIEW_KEY, JSON.stringify(view));
   } catch {
     // 存不了就退回旧行为：刷新回默认页，不挡使用
+  }
+}
+
+// 记住上次用的菜单：关掉重开也停在那份菜单。id + 名字一起存，
+// 菜单列表还没回来时标题先显示上次的名字，不闪一下「菜单」。
+const CURRENT_MENU_KEY = "cai-dan-current-menu";
+function readCurrentMenu(): { id: number; name: string } | null {
+  try {
+    const raw = window.localStorage.getItem(CURRENT_MENU_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as { id?: unknown; name?: unknown };
+    return isDishId(v.id) && typeof v.name === "string" && v.name
+      ? { id: v.id, name: v.name }
+      : null;
+  } catch {
+    return null;
+  }
+}
+function saveCurrentMenu(menu: { id: number; name: string }) {
+  try {
+    window.localStorage.setItem(CURRENT_MENU_KEY, JSON.stringify(menu));
+  } catch {
+    // 存不了也不挡使用，本次打开内仍然生效
   }
 }
 
@@ -478,6 +505,27 @@ function dishMatchesFilter(dish: Dish, filter: Filter): boolean {
 
 export function App() {
   const queryClient = useQueryClient();
+  // 刷新恢复：有上次的视图就停在那一页，没有（新打开）才用默认页设置
+  const [restoredView] = useState<SessionView | null>(() => readSessionView());
+  // 当前菜单：刷新停同一份，关掉重开记住上次用的那份
+  const [storedMenu] = useState(() => readCurrentMenu());
+  const [currentMenuId, setCurrentMenuId] = useState<number | null>(
+    () => restoredView?.menuId ?? storedMenu?.id ?? null,
+  );
+  const menusQuery = useQuery({
+    queryKey: ["menus"],
+    queryFn: () => api.list_menus({}),
+  });
+  const menus = menusQuery.data?.menus ?? [];
+  // 记着的菜单被删了就落到第一份；列表还没回来先用记着的 id/name，不闪
+  const currentMenu =
+    menus.find((m) => m.id === currentMenuId) ?? menus[0] ?? null;
+  const effectiveMenuId = currentMenu?.id ?? currentMenuId;
+  const currentMenuName = currentMenu?.name ?? storedMenu?.name ?? "菜单";
+  const switchMenu = (menu: { id: number; name: string }) => {
+    setCurrentMenuId(menu.id);
+    saveCurrentMenu(menu);
+  };
   const dishesQuery = useQuery({
     queryKey: ["dishes"],
     queryFn: () => api.list_dishes({}),
@@ -487,12 +535,12 @@ export function App() {
     queryFn: () => api.list_categories({}),
   });
   const reviewQuery = useQuery({
-    queryKey: ["review"],
-    queryFn: () => api.get_review({}),
+    queryKey: ["review", effectiveMenuId],
+    queryFn: () =>
+      api.get_review(
+        effectiveMenuId != null ? { menu_id: effectiveMenuId } : {},
+      ),
   });
-
-  // 刷新恢复：有上次的视图就停在那一页，没有（新打开）才用默认页设置
-  const [restoredView] = useState<SessionView | null>(() => readSessionView());
   const [tab, setTab] = useState<Tab>(() => restoredView?.tab ?? readDefaultTab());
   const [defaultTab, setDefaultTab] = useState<Tab>(() => readDefaultTab());
   const [drawOnlyWant, setDrawOnlyWant] = useState<boolean>(() =>
@@ -531,13 +579,14 @@ export function App() {
       tab,
       detailId,
       mineSubPage,
+      menuId: effectiveMenuId,
       editor: editor
         ? { dishId: editor.dish?.id ?? null }
         : pendingEditorDishId != null
           ? { dishId: pendingEditorDishId }
           : null,
     });
-  }, [tab, detailId, mineSubPage, editor, pendingEditorDishId]);
+  }, [tab, detailId, mineSubPage, effectiveMenuId, editor, pendingEditorDishId]);
 
   // 切底栏页：离开「我的」时设置/导出子页一并收起，再回来是「我的」主页
   const goTab = (next: Tab) => {
@@ -546,9 +595,14 @@ export function App() {
   };
 
   const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: ["menus"] });
     void queryClient.invalidateQueries({ queryKey: ["dishes"] });
     void queryClient.invalidateQueries({ queryKey: ["categories"] });
     void queryClient.invalidateQueries({ queryKey: ["review"] });
+    void queryClient.invalidateQueries({ queryKey: ["week-plan"] });
+    void queryClient.invalidateQueries({ queryKey: ["shopping"] });
+    void queryClient.invalidateQueries({ queryKey: ["monthly"] });
+    void queryClient.invalidateQueries({ queryKey: ["family"] });
   };
   // 记完一次：经验涨了多少、新徽章、升级翻卡，一次说清
   const onRecorded = (result: RecordResult) => {
@@ -568,6 +622,15 @@ export function App() {
     setNotice(e instanceof Error ? e.message : "操作失败，请重试");
 
   const dishes = dishesQuery.data?.dishes ?? [];
+  // 切换菜单后首页/分类/抽一顿/我的都只看当前菜单；详情仍从全部菜里找，
+  // 刷新恢复详情、编辑移菜都不受当前菜单影响。切换是本地过滤，零等待。
+  const menuDishes = useMemo(
+    () =>
+      effectiveMenuId == null
+        ? dishes
+        : dishes.filter((d) => d.menu_id === effectiveMenuId),
+    [dishes, effectiveMenuId],
+  );
   const categories = categoriesQuery.data?.categories ?? [];
   const detailDish = detailId != null ? dishes.find((d) => d.id === detailId) : undefined;
 
@@ -647,10 +710,12 @@ export function App() {
     };
   }, [overlayOpen, editor]);
   const mealCount = (name: string) =>
-    name === "all" ? dishes.length : dishes.filter((d) => d.meals.includes(name)).length;
+    name === "all"
+      ? menuDishes.length
+      : menuDishes.filter((d) => d.meals.includes(name)).length;
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return dishes.filter((d) => {
+    return menuDishes.filter((d) => {
       if (mealFilter !== "all" && !d.meals.includes(mealFilter)) return false;
       if (statusFilter !== "all" && d.status !== statusFilter) return false;
       for (const [dimension, name] of Object.entries(subFilters)) {
@@ -663,7 +728,7 @@ export function App() {
         .toLowerCase()
         .includes(q);
     });
-  }, [dishes, search, statusFilter, mealFilter, subFilters]);
+  }, [menuDishes, search, statusFilter, mealFilter, subFilters]);
 
   // 切底栏页时回到顶部，先看到第一组内容；首次挂载（刷新恢复）不冲掉位置
   const tabMountedRef = useRef(false);
@@ -697,10 +762,18 @@ export function App() {
           <>
             <header className="flex items-start justify-between gap-4 pt-6">
               <div className="min-w-0">
-                <h1 className="text-[34px] font-bold leading-tight tracking-tight">菜单</h1>
+                <MenuSwitcher
+                  menus={menus}
+                  currentMenuId={effectiveMenuId}
+                  currentMenuName={currentMenuName}
+                  onSwitch={switchMenu}
+                  invalidate={invalidate}
+                  showError={showError}
+                  setNotice={setNotice}
+                />
                 <p className="mt-1 text-sm text-[#8E8E93]">
-                  {dishes.length > 0
-                    ? `收藏了 ${dishes.length} 道好吃的饭`
+                  {menuDishes.length > 0
+                    ? `收藏了 ${menuDishes.length} 道好吃的饭`
                     : "把抖音、小红书看到的好吃的记下来"}
                 </p>
               </div>
@@ -853,10 +926,10 @@ export function App() {
                     重新加载
                   </button>
                 </div>
-              ) : dishes.length === 0 ? (
+              ) : menuDishes.length === 0 ? (
                 <EmptyState
-                  title="还没有收藏的菜"
-                  hint="在抖音或小红书看到想吃的，复制分享文案粘进来"
+                  title={`「${currentMenuName}」还没有菜`}
+                  hint="在抖音或小红书看到想吃的，复制分享文案粘进来，添加的菜会记进这个菜单"
                   actionLabel="添加第一道菜"
                   onAction={() => setEditor({ dish: null })}
                 />
@@ -889,7 +962,7 @@ export function App() {
           </>
         ) : tab === "draw" ? (
           <DrawView
-            dishes={dishes}
+            dishes={menuDishes}
             mealOptions={mealOptions}
             loading={loading}
             initialOnlyWant={drawOnlyWant}
@@ -898,7 +971,9 @@ export function App() {
           />
         ) : tab === "mine" ? (
           <MineView
-            dishes={dishes}
+            dishes={menuDishes}
+            menuId={effectiveMenuId}
+            menuName={currentMenuName}
             categories={categories}
             review={reviewQuery.data ?? null}
             reviewLoading={reviewQuery.isPending}
@@ -950,7 +1025,7 @@ export function App() {
         ) : (
           <CategoriesView
             categories={categories}
-            dishes={dishes}
+            dishes={menuDishes}
             onPick={(dimension, name) => {
               // 从分类页点进来只看这个分类，清掉搜索/状态等旧筛选免得列表是空的
               setSearch("");
@@ -1058,7 +1133,7 @@ export function App() {
 
       {pickerOpen && (
         <DishPickerSheet
-          dishes={dishes}
+          dishes={menuDishes}
           onClose={() => setPickerOpen(false)}
           onPick={(dish) => {
             setPickerOpen(false);
@@ -1088,11 +1163,359 @@ export function App() {
         <EditorSheet
           dish={editor.dish}
           categories={categories}
+          menus={menus}
+          currentMenuId={effectiveMenuId}
           onClose={() => setEditor(null)}
           invalidate={invalidate}
           showError={showError}
           setNotice={setNotice}
         />
+      )}
+    </div>
+  );
+}
+
+/* ---------------- 菜单切换：点首页标题下拉 ----------------
+   日常 / 减脂…多份菜单互不混；下拉里可切换、新建、改名、删除。
+   删菜单不删菜：菜移到剩下的第一份菜单，删除前先确认说清。 */
+function MenuSwitcher({
+  menus,
+  currentMenuId,
+  currentMenuName,
+  onSwitch,
+  invalidate,
+  showError,
+  setNotice,
+}: {
+  menus: Menu[];
+  currentMenuId: number | null;
+  currentMenuName: string;
+  onSwitch: (menu: { id: number; name: string }) => void;
+  invalidate: () => void;
+  showError: (e: unknown) => void;
+  setNotice: (text: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [renamingId, setRenamingId] = useState<number | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState<Menu | null>(null);
+  const [formError, setFormError] = useState("");
+
+  const close = () => {
+    setOpen(false);
+    setAdding(false);
+    setNewName("");
+    setRenamingId(null);
+    setFormError("");
+  };
+
+  const createMenu = useMutation({
+    mutationFn: (name: string) => api.add_menu({ name }),
+    onSuccess: (data) => {
+      invalidate();
+      onSwitch({ id: data.menu.id, name: data.menu.name });
+      close();
+      setNotice(`已新建「${data.menu.name}」，添加的菜会记进这个菜单`);
+    },
+    onError: (e) =>
+      setFormError(e instanceof Error ? e.message : "新建失败，请重试"),
+  });
+  const renameMenu = useMutation({
+    mutationFn: (args: { id: number; name: string }) =>
+      api.rename_menu(args),
+    onSuccess: (data) => {
+      invalidate();
+      if (data.menu.id === currentMenuId) {
+        onSwitch({ id: data.menu.id, name: data.menu.name });
+      }
+      setRenamingId(null);
+      setFormError("");
+      setNotice(`已改名为「${data.menu.name}」`);
+    },
+    onError: (e) =>
+      setFormError(e instanceof Error ? e.message : "改名失败，请重试"),
+  });
+  const deleteMenu = useMutation({
+    mutationFn: (id: number) => api.delete_menu({ id }),
+    onSuccess: (data, deletedId) => {
+      invalidate();
+      if (deletedId === currentMenuId) onSwitch(data.moved_to);
+      setConfirmDelete(null);
+      close();
+      setNotice(
+        data.moved_dish_count > 0
+          ? `菜单已删除，${data.moved_dish_count} 道菜移到了「${data.moved_to.name}」`
+          : "菜单已删除",
+      );
+    },
+    onError: (e) => {
+      setConfirmDelete(null);
+      showError(e);
+    },
+  });
+
+  const submitNew = () => {
+    const name = newName.trim();
+    if (!name) {
+      setFormError("先给新菜单起个名字");
+      return;
+    }
+    setFormError("");
+    createMenu.mutate(name);
+  };
+  const submitRename = (menu: Menu) => {
+    const name = renameDraft.trim();
+    if (!name) {
+      setFormError("菜单名不能为空");
+      return;
+    }
+    if (name === menu.name) {
+      setRenamingId(null);
+      return;
+    }
+    setFormError("");
+    renameMenu.mutate({ id: menu.id, name });
+  };
+
+  const deleteTarget = confirmDelete
+    ? (menus.find((m) => m.id !== confirmDelete.id) ?? null)
+    : null;
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        aria-label={`当前菜单 ${currentMenuName}，点开切换菜单`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => (open ? close() : setOpen(true))}
+        className="-ml-1 flex max-w-full items-center gap-1.5 rounded-2xl px-1 py-0.5 text-left active:opacity-70"
+      >
+        <span className="max-w-[72vw] shrink-0 truncate text-[34px] font-bold leading-tight tracking-tight">
+          {currentMenuName}
+        </span>
+        <ChevronDown
+          size={24}
+          strokeWidth={2.4}
+          aria-hidden
+          className={`mt-1 shrink-0 text-[#1C1C1E] transition-transform ${
+            open ? "rotate-180" : ""
+          }`}
+        />
+      </button>
+
+      {open && (
+        <>
+          <button
+            type="button"
+            aria-label="关闭菜单切换"
+            onClick={close}
+            className="fixed inset-0 z-40 cursor-default"
+          />
+          <div
+            role="menu"
+            aria-label="切换菜单"
+            className="fade-in absolute left-0 top-full z-50 mt-2 w-[320px] max-w-[calc(100vw-40px)] rounded-[28px] border border-black/[0.04] bg-white/95 p-2 shadow-[0_18px_48px_rgba(0,0,0,0.14)] backdrop-blur-xl"
+          >
+            {menus.map((menu) => {
+              const active = menu.id === currentMenuId;
+              if (renamingId === menu.id) {
+                return (
+                  <div
+                    key={menu.id}
+                    className="flex items-center gap-1.5 rounded-full bg-[#F5F5F7] py-1.5 pl-4 pr-1.5"
+                  >
+                    <input
+                      {...FIELDS.rename_menu.name}
+                      aria-label={`把「${menu.name}」改名为`}
+                      value={renameDraft}
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") submitRename(menu);
+                        if (e.key === "Escape") setRenamingId(null);
+                      }}
+                      placeholder="菜单名"
+                      autoFocus
+                      className="h-10 min-w-0 flex-1 bg-transparent text-[16px] font-medium placeholder:text-[#AEAEB2]"
+                    />
+                    <button
+                      type="button"
+                      aria-label="保存菜单名"
+                      disabled={renameMenu.isPending}
+                      onClick={() => submitRename(menu)}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1C1C1E] text-white disabled:opacity-40"
+                    >
+                      <Check size={17} strokeWidth={2.4} aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="取消改名"
+                      onClick={() => setRenamingId(null)}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#8E8E93]"
+                    >
+                      <X size={16} aria-hidden />
+                    </button>
+                  </div>
+                );
+              }
+              return (
+                <div
+                  key={menu.id}
+                  className={`flex items-center rounded-full py-1 pl-4 pr-1.5 ${
+                    active ? "bg-[#F5F5F7]" : ""
+                  }`}
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label={`切换到${menu.name}，共 ${menu.dish_count} 道`}
+                    aria-current={active ? "true" : undefined}
+                    onClick={() => {
+                      onSwitch({ id: menu.id, name: menu.name });
+                      close();
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left active:opacity-60"
+                  >
+                    <span
+                      className={`min-w-0 flex-1 truncate text-[17px] ${
+                        active ? "font-bold" : "font-normal text-[#3A3A3C]"
+                      }`}
+                    >
+                      {menu.name}
+                    </span>
+                    <span className="shrink-0 text-sm tabular-nums text-[#AEAEB2]">
+                      {menu.dish_count} 道
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`给${menu.name}改名`}
+                    onClick={() => {
+                      setRenamingId(menu.id);
+                      setRenameDraft(menu.name);
+                      setAdding(false);
+                      setFormError("");
+                    }}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#AEAEB2] active:bg-black/[0.04]"
+                  >
+                    <Pencil size={15} strokeWidth={1.9} aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`删除${menu.name}`}
+                    onClick={() => {
+                      if (menus.length <= 1) {
+                        setNotice("至少保留一个菜单");
+                        return;
+                      }
+                      setConfirmDelete(menu);
+                    }}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#AEAEB2] active:bg-black/[0.04]"
+                  >
+                    <Trash2 size={15} strokeWidth={1.9} aria-hidden />
+                  </button>
+                </div>
+              );
+            })}
+
+            <div className="mx-4 my-1 border-t border-black/[0.05]" />
+            {adding ? (
+              <div className="flex items-center gap-1.5 rounded-full bg-[#F5F5F7] py-1.5 pl-4 pr-1.5">
+                <input
+                  {...FIELDS.add_menu.name}
+                  aria-label="新菜单名字"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") submitNew();
+                    if (e.key === "Escape") setAdding(false);
+                  }}
+                  placeholder="比如：减脂菜单"
+                  autoFocus
+                  className="h-10 min-w-0 flex-1 bg-transparent text-[16px] font-medium placeholder:text-[#AEAEB2]"
+                />
+                <button
+                  type="button"
+                  aria-label="确定新建菜单"
+                  disabled={createMenu.isPending}
+                  onClick={submitNew}
+                  className="shrink-0 rounded-full bg-[#1C1C1E] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+                >
+                  {createMenu.isPending ? "新建中" : "新建"}
+                </button>
+                <button
+                  type="button"
+                  aria-label="取消新建菜单"
+                  onClick={() => setAdding(false)}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#8E8E93]"
+                >
+                  <X size={16} aria-hidden />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                role="menuitem"
+                aria-label="新建菜单"
+                onClick={() => {
+                  setAdding(true);
+                  setRenamingId(null);
+                  setFormError("");
+                }}
+                className="flex w-full items-center gap-2 rounded-full px-4 py-3 text-left text-[17px] text-[#3A3A3C] active:bg-black/[0.03]"
+              >
+                <Plus size={18} strokeWidth={2} aria-hidden />
+                新建菜单
+              </button>
+            )}
+            {formError && (
+              <p className="px-4 pb-2 pt-1 text-sm text-[#B3261E]">
+                {formError}
+              </p>
+            )}
+          </div>
+        </>
+      )}
+
+      {confirmDelete && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/30 px-6 backdrop-blur-[2px]">
+          <div
+            role="alertdialog"
+            aria-label={`删除${confirmDelete.name}`}
+            className="fade-in w-full max-w-sm rounded-[28px] bg-white p-6 shadow-2xl"
+          >
+            <h2 className="text-[19px] font-bold leading-snug">
+              删除「{confirmDelete.name}」？
+            </h2>
+            <p className="mt-2 text-[15px] leading-relaxed text-[#636366]">
+              {confirmDelete.dish_count > 0
+                ? `里面的 ${confirmDelete.dish_count} 道菜会移到「${deleteTarget?.name ?? ""}」，菜不会被删；一周排菜和买菜清单也一起移过去。`
+                : "这个菜单是空的，删掉不影响其他菜单的菜。"}
+            </p>
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                aria-label="取消删除菜单"
+                disabled={deleteMenu.isPending}
+                onClick={() => setConfirmDelete(null)}
+                className="flex-1 rounded-full bg-[#F5F5F7] py-3 text-[15px] font-semibold disabled:opacity-40"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                aria-label={`确认删除${confirmDelete.name}`}
+                disabled={deleteMenu.isPending}
+                onClick={() => deleteMenu.mutate(confirmDelete.id)}
+                className="flex-1 rounded-full bg-[#B3261E] py-3 text-[15px] font-semibold text-white disabled:opacity-40"
+              >
+                {deleteMenu.isPending ? "删除中" : "删除菜单"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -1582,6 +2005,8 @@ function MineRow({
 
 function MineView({
   dishes,
+  menuId,
+  menuName,
   categories,
   review,
   reviewLoading,
@@ -1603,7 +2028,10 @@ function MineView({
   subPage,
   onSubPageChange,
 }: {
+  // dishes 已是当前菜单的菜；统计/一周/买菜/冰箱/熟练度都只看当前菜单
   dishes: Dish[];
+  menuId: number | null;
+  menuName: string;
   categories: Category[];
   review: Review | null;
   reviewLoading: boolean;
@@ -1643,12 +2071,17 @@ function MineView({
   // 列表右侧的真实数字：本周已排几顿、买菜清单几样待买
   const weekStart = localDateStr(mondayOfDate(new Date()));
   const weekQuery = useQuery({
-    queryKey: ["week-plan", weekStart],
-    queryFn: () => api.get_week_plan({ start_date: weekStart }),
+    queryKey: ["week-plan", menuId, weekStart],
+    queryFn: () =>
+      api.get_week_plan({
+        start_date: weekStart,
+        ...(menuId != null ? { menu_id: menuId } : {}),
+      }),
   });
   const shoppingQuery = useQuery({
-    queryKey: ["shopping"],
-    queryFn: () => api.list_shopping({}),
+    queryKey: ["shopping", menuId],
+    queryFn: () =>
+      api.list_shopping(menuId != null ? { menu_id: menuId } : {}),
   });
   const weekPlanned = weekQuery.data?.slots.length ?? 0;
   const shoppingPending =
@@ -1682,6 +2115,7 @@ function MineView({
       return;
     }
     const payload = {
+      menu: menuName,
       exported_at: new Date().toISOString(),
       dish_count: dishes.length,
       categories: visibleCategories.map((c) => ({
@@ -1713,7 +2147,7 @@ function MineView({
     const today = new Date();
     const stamp = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, "0")}${String(today.getDate()).padStart(2, "0")}`;
     a.href = url;
-    a.download = `菜单-${stamp}.json`;
+    a.download = `${menuName}-${stamp}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1726,7 +2160,7 @@ function MineView({
       setNotice("菜单还是空的，先添加一道菜再复制");
       return;
     }
-    const lines = [`我的菜单 · 共 ${dishes.length} 道`];
+    const lines = [`${menuName} · 共 ${dishes.length} 道`];
     for (const st of ["favorite", "want", "done"] as Status[]) {
       const group = dishes.filter((d) => d.status === st);
       if (group.length === 0) continue;
@@ -1787,6 +2221,7 @@ function MineView({
         {subPageHeader("一周菜单")}
         <WeekPlanView
           dishes={dishes}
+          menuId={menuId}
           onOpenDish={onOpenDish}
           showError={showError}
           setNotice={setNotice}
@@ -1799,7 +2234,7 @@ function MineView({
     return (
       <div className="fade-in">
         {subPageHeader("买菜清单")}
-        <ShoppingView showError={showError} setNotice={setNotice} />
+        <ShoppingView menuId={menuId} showError={showError} setNotice={setNotice} />
       </div>
     );
   }
@@ -1817,7 +2252,7 @@ function MineView({
     return (
       <div className="fade-in">
         {subPageHeader("月报与海报")}
-        <MonthlyView showError={showError} setNotice={setNotice} />
+        <MonthlyView menuId={menuId} showError={showError} setNotice={setNotice} />
       </div>
     );
   }
@@ -1842,6 +2277,7 @@ function MineView({
         {subPageHeader("家人共享")}
         <FamilyView
           dishes={dishes}
+          menuId={menuId}
           onOpenDish={onOpenDish}
           showError={showError}
           setNotice={setNotice}
@@ -2065,7 +2501,7 @@ function MineView({
           {nickname.trim() || "很高兴遇见你"}
         </p>
         <p className="mt-1 text-[13px] tabular-nums text-[#8E8E93]">
-          收藏菜单的第 {menuDays} 天
+          收藏菜单的第 {menuDays} 天 · {menuName}
         </p>
         {editingName && (
           <div className="fade-in mx-auto mt-4 flex max-w-sm items-center gap-2 rounded-full bg-[#F5F5F7] p-1.5 pl-4">
@@ -2531,11 +2967,13 @@ function FridgeView({
 
 function FamilyView({
   dishes,
+  menuId,
   onOpenDish,
   showError,
   setNotice,
 }: {
   dishes: Dish[];
+  menuId: number | null;
   onOpenDish: (id: number) => void;
   showError: (e: unknown) => void;
   setNotice: (s: string) => void;
@@ -2543,13 +2981,18 @@ function FamilyView({
   const queryClient = useQueryClient();
   const viewer = useSpaceViewer();
   const familyQuery = useQuery({
-    queryKey: ["family"],
-    queryFn: () => api.get_family({}),
+    queryKey: ["family", menuId],
+    queryFn: () =>
+      api.get_family(menuId != null ? { menu_id: menuId } : {}),
   });
   const weekStart = localDateStr(mondayOfDate(new Date()));
   const weekQuery = useQuery({
-    queryKey: ["week-plan", weekStart],
-    queryFn: () => api.get_week_plan({ start_date: weekStart }),
+    queryKey: ["week-plan", menuId, weekStart],
+    queryFn: () =>
+      api.get_week_plan({
+        start_date: weekStart,
+        ...(menuId != null ? { menu_id: menuId } : {}),
+      }),
   });
   const data: FamilyState | undefined = familyQuery.data;
   const isOwner = data?.is_owner ?? viewer?.you.owner ?? true;
@@ -3425,11 +3868,13 @@ const WEEKDAY_LABEL = ["周一", "周二", "周三", "周四", "周五", "周六
 
 function WeekPlanView({
   dishes,
+  menuId,
   onOpenDish,
   showError,
   setNotice,
 }: {
   dishes: Dish[];
+  menuId: number | null;
   onOpenDish: (id: number) => void;
   showError: (e: unknown) => void;
   setNotice: (text: string) => void;
@@ -3449,8 +3894,12 @@ function WeekPlanView({
   const [filling, setFilling] = useState(false);
 
   const planQuery = useQuery({
-    queryKey: ["week-plan", monday],
-    queryFn: () => api.get_week_plan({ start_date: monday }),
+    queryKey: ["week-plan", menuId, monday],
+    queryFn: () =>
+      api.get_week_plan({
+        start_date: monday,
+        ...(menuId != null ? { menu_id: menuId } : {}),
+      }),
   });
   const slots = planQuery.data?.slots ?? [];
   const dishById = useMemo(
@@ -3468,7 +3917,11 @@ function WeekPlanView({
       plan_date: string;
       meal: "午餐" | "晚餐";
       dish_id: number | null;
-    }) => api.set_week_plan(args),
+    }) =>
+      api.set_week_plan({
+        ...args,
+        ...(menuId != null ? { menu_id: menuId } : {}),
+      }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["week-plan"] });
     },
@@ -3500,7 +3953,12 @@ function WeekPlanView({
           const dish = randomDishFor(meal, used);
           if (!dish) continue;
           used.add(dish.id);
-          await api.set_week_plan({ plan_date: date, meal, dish_id: dish.id });
+          await api.set_week_plan({
+            plan_date: date,
+            meal,
+            dish_id: dish.id,
+            ...(menuId != null ? { menu_id: menuId } : {}),
+          });
           filled++;
         }
       }
@@ -3806,9 +4264,11 @@ function WeekPickSheet({
 }
 
 function ShoppingView({
+  menuId,
   showError,
   setNotice,
 }: {
+  menuId: number | null;
   showError: (e: unknown) => void;
   setNotice: (text: string) => void;
 }) {
@@ -3823,8 +4283,9 @@ function ShoppingView({
   const [draftError, setDraftError] = useState("");
 
   const listQuery = useQuery({
-    queryKey: ["shopping"],
-    queryFn: () => api.list_shopping({}),
+    queryKey: ["shopping", menuId],
+    queryFn: () =>
+      api.list_shopping(menuId != null ? { menu_id: menuId } : {}),
   });
   const items = listQuery.data?.items ?? [];
   const checkedCount = items.filter((i) => i.checked).length;
@@ -3833,7 +4294,11 @@ function ShoppingView({
     void queryClient.invalidateQueries({ queryKey: ["shopping"] });
 
   const generate = useMutation({
-    mutationFn: () => api.generate_shopping({ start_date: monday }),
+    mutationFn: () =>
+      api.generate_shopping({
+        start_date: monday,
+        ...(menuId != null ? { menu_id: menuId } : {}),
+      }),
     onSuccess: (data) => {
       invalidate();
       setNotice(
@@ -3845,7 +4310,11 @@ function ShoppingView({
     onError: showError,
   });
   const addItem = useMutation({
-    mutationFn: (name: string) => api.add_shopping_item({ name }),
+    mutationFn: (name: string) =>
+      api.add_shopping_item({
+        name,
+        ...(menuId != null ? { menu_id: menuId } : {}),
+      }),
     onSuccess: () => {
       setDraft("");
       invalidate();
@@ -3864,7 +4333,8 @@ function ShoppingView({
     onError: showError,
   });
   const clearChecked = useMutation({
-    mutationFn: () => api.clear_checked_shopping({}),
+    mutationFn: () =>
+      api.clear_checked_shopping(menuId != null ? { menu_id: menuId } : {}),
     onSuccess: () => {
       invalidate();
       setNotice("买好的已经清掉啦");
@@ -4251,9 +4721,11 @@ function MasteryView({
 }
 
 function MonthlyView({
+  menuId,
   showError,
   setNotice,
 }: {
+  menuId: number | null;
   showError: (e: unknown) => void;
   setNotice: (text: string) => void;
 }) {
@@ -4264,8 +4736,12 @@ function MonthlyView({
   const [sharing, setSharing] = useState(false);
 
   const reportQuery = useQuery({
-    queryKey: ["monthly", month],
-    queryFn: () => api.get_monthly_report({ month }),
+    queryKey: ["monthly", menuId, month],
+    queryFn: () =>
+      api.get_monthly_report({
+        month,
+        ...(menuId != null ? { menu_id: menuId } : {}),
+      }),
   });
   const report = reportQuery.data ?? null;
 
@@ -6718,6 +7194,8 @@ function DetailSection({
 function EditorSheet({
   dish,
   categories,
+  menus,
+  currentMenuId,
   onClose,
   invalidate,
   showError,
@@ -6725,6 +7203,9 @@ function EditorSheet({
 }: {
   dish: Dish | null;
   categories: Category[];
+  menus: Menu[];
+  // 添加菜品默认记进当前菜单；编辑时可改到别的菜单
+  currentMenuId: number | null;
   onClose: () => void;
   invalidate: () => void;
   showError: (e: unknown) => void;
@@ -6766,6 +7247,9 @@ function EditorSheet({
       : null;
   });
   const [status, setStatus] = useState<Status>(dish?.status ?? "want");
+  const [menuId, setMenuId] = useState<number | null>(
+    dish?.menu_id ?? currentMenuId ?? menus[0]?.id ?? null,
+  );
   const [ingredients, setIngredients] = useState(dish?.ingredients ?? "");
   const [steps, setSteps] = useState(dish?.steps ?? "");
   const [note, setNote] = useState(dish?.note ?? "");
@@ -6962,6 +7446,7 @@ function EditorSheet({
   };
 
   type SavePayload = {
+    menu_id?: number;
     name: string;
     raw_text?: string;
     source: Source;
@@ -6987,6 +7472,7 @@ function EditorSheet({
           : `https://${rawUrl.trim()}`
         : null;
       const payload: SavePayload = {
+        ...(menuId != null ? { menu_id: menuId } : {}),
         name: name.trim(),
         // 分享文案一并交给服务端补标签等推断字段（截断到服务端上限）
         ...(!isEdit && mode === "auto" && rawText.trim()
@@ -7181,6 +7667,37 @@ function EditorSheet({
       </div>
     </FieldGroup>
   );
+
+  // 所属菜单：添加默认当前菜单，点别的菜单名就记进/移到那份菜单
+  const renderMenuField = (compact: boolean) =>
+    menus.length > 0 ? (
+      <FieldGroup title="所属菜单" compact={compact}>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="所属菜单">
+          {menus.map((menu) => {
+            const active = menu.id === menuId;
+            return (
+              <button
+                key={menu.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                aria-label={`记进${menu.name}`}
+                onClick={() => setMenuId(menu.id)}
+                className={`rounded-full text-sm transition ${
+                  compact ? "px-3.5 py-1.5" : "px-4 py-2"
+                } ${
+                  active
+                    ? "bg-[#1C1C1E] font-medium text-white"
+                    : "bg-[#F5F5F7] text-[#3A3A3C]"
+                }`}
+              >
+                {menu.name}
+              </button>
+            );
+          })}
+        </div>
+      </FieldGroup>
+    ) : null;
 
   // 全部图片：可多选、逐张删除，第一张作封面，详情页全部全图显示
   const renderImagesField = (compact: boolean) => (
@@ -7524,6 +8041,7 @@ function EditorSheet({
           {isEdit ? (
             <>
               {nameField}
+              {renderMenuField(false)}
               {sourceField}
               {mealsField}
               {typeField}
@@ -7579,6 +8097,7 @@ function EditorSheet({
                 <Sparkles size={18} aria-hidden />
                 识别并填好
               </button>
+              {renderMenuField(false)}
 
               {recognized && (
                 <FieldGroup title="识别结果">
@@ -7620,6 +8139,7 @@ function EditorSheet({
           ) : (
             <>
               {manualHeader}
+              {renderMenuField(true)}
               {renderImagesField(true)}
               {manualMealsField}
               {manualTypeField}
