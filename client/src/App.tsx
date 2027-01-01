@@ -255,7 +255,7 @@ function analyzeShareText(raw: string): ShareAnalysis {
   const urlMatch = text.match(/https?:\/\/[^\s，。！？、）】"']+/);
   const url = urlMatch ? urlMatch[0].replace(/[.,;]+$/, "") : null;
   let source: Source = "other";
-  if (/xhslink\.com|xiaohongshu\.com|小红书/.test(text)) source = "xiaohongshu";
+  if (/xhslink\.com|xiaohongshu\.com|rednote\.com|小红书/.test(text)) source = "xiaohongshu";
   else if (/douyin\.com|iesdouyin\.com|抖音/.test(text)) source = "douyin";
 
   const withoutUrl = url ? text.replace(url, " ") : text;
@@ -622,8 +622,8 @@ export function App() {
     void queryClient.invalidateQueries({ queryKey: ["import-jobs"] });
   };
 
-  // 后台识别：有排队任务就驱动服务端处理（不阻塞页面，可继续粘贴下一条）；
-  // 处理期间定时静默刷新任务与菜品，占位卡好了直接变正式菜，不整页刷新。
+  // 后台识别在服务端自主跑（入队即开跑，关掉应用也继续）；页面只轮询
+  // 静默刷新任务与菜品，占位卡好了直接变正式菜，不整页刷新。
   const drainingRef = useRef(false);
   useEffect(() => {
     if (!hasActiveJobs) return;
@@ -647,7 +647,7 @@ export function App() {
           invalidate();
         }
       } catch {
-        // 处理请求断了没关系：任务还在队列里，下次打开/轮询会接着跑
+        // 兜底恢复请求断了没关系：服务端后台仍在跑，任务不会丢
       } finally {
         drainingRef.current = false;
         invalidate();
@@ -2895,7 +2895,6 @@ function FridgeView({
   onBack,
   onOpenDish,
   showError,
-  setNotice,
 }: {
   dishes: Dish[];
   onBack: () => void;
@@ -7060,6 +7059,48 @@ function DetailView({
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [lightbox, setLightbox] = useState<number | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // 打开详情（或换一道菜）回到顶部，先看到视频和完整标题，
+  // 不继承上次滚动位置把标题裁在顶栏下面
+  useLayoutEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [dish.id]);
+  const viewer = useSpaceViewer();
+  const isOwner = viewer?.you.owner ?? true;
+  const recipeIncomplete = !dish.ingredients.trim() || !dish.steps.trim();
+  const canAutoFill = recipeIncomplete && !!(dish.url || dish.video_url);
+  const [extracting, setExtracting] = useState(false);
+  const invalidateRef = useRef(invalidate);
+  invalidateRef.current = invalidate;
+  const fillRecipe = useMutation({
+    mutationFn: (force: boolean) =>
+      api.fill_recipe_from_video({ id: dish.id, force }),
+    onSuccess: (result) => {
+      setExtracting(result.started && !result.filled);
+      invalidateRef.current();
+    },
+    onError: () => setExtracting(false),
+  });
+  // 食材/做法空着且有原视频/链接：打开详情就自动派后台看视频补，
+  // 补好前每 5 秒静默刷新，好了直接出现在下面，不用手动点
+  const autoFillTriedRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!isOwner || !canAutoFill) return;
+    if (autoFillTriedRef.current === dish.id) return;
+    autoFillTriedRef.current = dish.id;
+    fillRecipe.mutate(false);
+    // fillRecipe 每次渲染都是新对象，只按菜和空缺状态触发一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dish.id, isOwner, canAutoFill]);
+  useEffect(() => {
+    if (!extracting || !recipeIncomplete) return;
+    const timer = window.setInterval(() => invalidateRef.current(), 5000);
+    const stop = window.setTimeout(() => setExtracting(false), 180_000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(stop);
+    };
+  }, [extracting, recipeIncomplete]);
   const update = useMutation({
     mutationFn: (args: Parameters<typeof api.update_dish>[0]) => api.update_dish(args),
     onSuccess: invalidate,
@@ -7083,11 +7124,37 @@ function DetailView({
     ...(dish.type ? [{ label: dish.type, dim: "类型" }] : []),
     ...(dish.main_ingredient ? [{ label: dish.main_ingredient, dim: "主食材" }] : []),
   ];
+  // 食材/做法空着时的占位：能自动提取就显示进度和重试入口，不让人干等手动补
+  const emptyRecipe = extracting || fillRecipe.isPending ? (
+    <p className="flex items-center gap-2 px-4 py-3.5 text-sm text-[#8E8E93]" role="status">
+      <LoaderCircle size={15} className="animate-spin" aria-hidden />
+      正在从原视频里提取，好了自动补上
+    </p>
+  ) : isOwner && canAutoFill ? (
+    <div className="flex items-center justify-between gap-3 px-4 py-3">
+      <p className="text-sm text-[#AEAEB2]">还没补</p>
+      <button
+        type="button"
+        aria-label="从原视频补食材做法"
+        onClick={() => fillRecipe.mutate(true)}
+        className="shrink-0 rounded-full bg-[#1C1C1E] px-4 py-2 text-sm font-medium text-white active:scale-95"
+      >
+        从原视频补
+      </button>
+    </div>
+  ) : (
+    <p className="px-4 py-3.5 text-sm text-[#AEAEB2]">还没补，点右上角「编辑」加上</p>
+  );
 
   return (
-    <div className="fade-in fixed inset-0 z-40 overflow-y-auto overscroll-contain bg-white">
-      <div className="relative mx-auto w-full max-w-xl px-5 pb-16 pt-safe">
-        <div className="flex items-center justify-between py-4">
+    <div
+      ref={scrollRef}
+      className="fade-in fixed inset-0 z-40 overflow-y-auto overscroll-contain bg-white"
+    >
+      <div className="relative mx-auto w-full max-w-xl px-5 pb-16">
+        {/* 粘性顶栏：滚动时内容从它下面过，不再被系统顶栏裁掉半行标题 */}
+        <div className="sticky top-0 z-20 -mx-5 bg-white/90 px-5 pt-safe backdrop-blur-md">
+          <div className="flex items-center justify-between py-3">
           <button
             type="button"
             aria-label="返回菜单"
@@ -7104,6 +7171,7 @@ function DetailView({
           >
             <Pencil size={15} aria-hidden /> 编辑
           </button>
+          </div>
         </div>
 
         {/* 有原视频的菜详情只放视频，不再显示图片（封面只用于列表/抽卡）；
@@ -7137,7 +7205,9 @@ function DetailView({
           </div>
         )}
 
-        <h2 className="mt-5 text-[26px] font-bold leading-snug tracking-tight">{dish.name}</h2>
+        <h2 className="mt-5 break-words text-[26px] font-bold leading-snug tracking-tight">
+          {dish.name}
+        </h2>
         {(dish.source !== "other" || dish.done_count > 0) && (
           <p className="mt-1.5 text-sm text-[#8E8E93]">
             {dish.source !== "other" && <>来源{SOURCE_LABEL[dish.source]}</>}
@@ -7223,7 +7293,7 @@ function DetailView({
               ))}
             </ul>
           ) : (
-            <p className="px-4 py-3.5 text-sm text-[#AEAEB2]">还没补，点右上角「编辑」加上</p>
+            emptyRecipe
           )}
         </DetailSection>
 
@@ -7245,7 +7315,7 @@ function DetailView({
               ))}
             </ol>
           ) : (
-            <p className="px-4 py-3.5 text-sm text-[#AEAEB2]">还没补，点右上角「编辑」加上</p>
+            emptyRecipe
           )}
         </DetailSection>
 
@@ -7388,7 +7458,7 @@ function supportedShareUrl(text: string): string | null {
   const m = text.match(/https?:\/\/[^\s，。！？、）】"']+/);
   if (!m) return null;
   const url = m[0].replace(/[.,;]+$/, "");
-  return /(^|\.)(xhslink\.com|xiaohongshu\.com|douyin\.com|iesdouyin\.com)(\/|$|:)/.test(
+  return /(^|\.)(xhslink\.com|xiaohongshu\.com|rednote\.com|douyin\.com|iesdouyin\.com)(\/|$|:)/.test(
     url.replace(/^https?:\/\//, ""),
   )
     ? url

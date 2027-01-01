@@ -1530,14 +1530,15 @@
     "data/media/extra/images/jianzhi-16/06.jpg",
     "data/media/extra/images/jianzhi-16/07.jpg",
     "data/media/extra/images/jianzhi-16/08.jpg",
-    "data/media/extra/images/jianzhi-16/09.jpg"
+    "data/media/extra/images/jianzhi-16/09.jpg",
+    "data/media/extra/images/生菜玉米鸡胸糙米炒饭封面.jpg"
   ],
   "counts": {
     "menus": 2,
     "dishes": 31,
     "categories": 25,
     "cook_logs": 2,
-    "media_files": 51,
-    "media_bytes": 67151960
+    "media_files": 52,
+    "media_bytes": 67219227
   }
 }

@@ -3,6 +3,7 @@
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
 import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { privileged } from "@space/privileged";
 import * as schema from "./schema";
 
 const sourceEnum = z.enum(["douyin", "xiaohongshu", "other"]);
@@ -358,7 +359,7 @@ export function analyzeShareText(raw: string): ShareAnalysis {
   const urlMatch = text.match(/https?:\/\/[^\s，。！？、）】"']+/);
   const url = urlMatch ? urlMatch[0].replace(/[.,;]+$/, "") : null;
   let source: "douyin" | "xiaohongshu" | "other" = "other";
-  if (/xhslink\.com|xiaohongshu\.com|小红书/.test(text)) source = "xiaohongshu";
+  if (/xhslink\.com|xiaohongshu\.com|rednote\.com|小红书/.test(text)) source = "xiaohongshu";
   else if (/douyin\.com|iesdouyin\.com|抖音/.test(text)) source = "douyin";
 
   const withoutUrl = url ? text.replace(url, " ") : text;
@@ -522,11 +523,14 @@ async function deleteBlobs(ctx: Ctx, keys: (string | null | undefined)[]): Promi
 const IMPORT_PAGE_HOSTS = [
   "xhslink.com",
   "xiaohongshu.com",
+  // 小红书分享链接现在会跳转到 rednote.com（同一平台）
+  "rednote.com",
   "douyin.com",
   "iesdouyin.com",
 ];
 const IMPORT_MEDIA_SUFFIXES = [
   ".xhscdn.com",
+  ".rednotecdn.com",
   ".douyinvod.com",
   ".douyinpic.com",
   ".douyincdn.com",
@@ -874,7 +878,9 @@ async function fetchSharePageOnce(
       throw new Error("链接格式不对");
     }
     if (!hostIs(parsed.hostname, IMPORT_PAGE_HOSTS)) {
-      throw new Error("只支持小红书 / 抖音链接");
+      throw new Error(
+        `链接跳转到了 ${parsed.hostname}，没识别成小红书/抖音页面，点重试或手动添加`,
+      );
     }
     const res = await fetch(current, {
       redirect: "manual",
@@ -1096,7 +1102,7 @@ function pickDishName(post: ImportedPost, shareText: string): string {
   // 但「减脂餐」这类泛话题不能顶替带菜名的标题
   if (!best || !DISH_WORD.test(best) || best.length > 20) {
     const genericTag =
-      /减脂|低卡|低脂|减肥|掉秤|家常|美食|食谱|做法|教程|分享|一人食|下饭|快手|懒人|必吃|收藏/;
+      /减脂|低卡|低脂|减肥|掉秤|家常|美食|食谱|做法|教程|分享|一人食|下饭|快手|懒人|必吃|收藏|鲜美|美味|好吃|好喝|营养|健康|简单|快手菜/;
     const tagName = post.tags
       .map((t) => cleanDishTitle(t))
       .filter(
@@ -1106,7 +1112,13 @@ function pickDishName(post: ImportedPost, shareText: string): string {
           /汤|羹|饭|面|粉|粥|饼|饺|蛋糕|沙拉|鸡|牛|猪|鱼|虾|蛋|豆腐/.test(t) &&
           !genericTag.test(t),
       )
-      .sort((a, b) => a.length - b.length)[0];
+      // 带具体食材的话题（如「菌菇三鲜汤」）比泛称（如「汤鲜味美」）更像菜名
+      .sort(
+        (a, b) =>
+          Number(/菌菇|豆腐|鸡蛋|牛肉|鸡肉|猪肉|虾|鱼|番茄|土豆|萝卜|冬瓜|玉米|生菜|白菜/.test(b)) -
+            Number(/菌菇|豆腐|鸡蛋|牛肉|鸡肉|猪肉|虾|鱼|番茄|土豆|萝卜|冬瓜|玉米|生菜|白菜/.test(a)) ||
+          b.length - a.length,
+      )[0];
     if (tagName && (!best || !DISH_WORD.test(best) || best.length > 20)) {
       best = tagName;
     }
@@ -1174,7 +1186,13 @@ function extractRecipeHeuristic(text: string): RecipeExtract {
           ingredients.push(item);
         }
       }
-    } else if (COOK_VERB.test(line) && line.length >= 6 && line.length <= 120) {
+    } else if (
+      COOK_VERB.test(line) &&
+      line.length >= 8 &&
+      line.length <= 120 &&
+      // 「一锅焖好的减脂餐！低卡又好吃！」这类标题/宣传句不是做法
+      !/好吃|好喝|绝绝子|太香了|香迷糊|巨下饭|谁还没|快去做|赶紧收藏/.test(line)
+    ) {
       steps.push(line);
     }
   }
@@ -1205,7 +1223,7 @@ async function extractRecipeWithModel(
         `正文：${desc || "（无）"}`,
         `话题：${post.tags.join("、") || "（无）"}`,
         `分享文案：${shareText.replace(/https?:\/\/\S+/g, "").slice(0, 300)}`,
-        "提取要求：dish_name 是这道菜的菜名（标题不是菜名时从正文/话题关键词里找，实在找不到留空）；ingredients 是食材清单，每项一项、带原文用量（如「鸡腿 250克」），原文没写食材就返回空数组；steps 是做法步骤，每步一项，原文没写步骤就返回空数组。",
+        "提取要求：dish_name 是这道菜的菜名（标题不是菜名时从正文/话题关键词里找，实在找不到留空）；ingredients 是食材清单，每项一项：原文写了用量的带上用量（如「鸡腿 250克」），标题/正文/图片里明确提到但没写用量的食材名也列出来（如「西兰花」），完全没提食材才返回空数组；steps 是做法步骤，每步一项，只写原文/图片明确写出的烹饪动作，完全没写才返回空数组。调料瓶身/包装标签能读清的写具体名称（如生抽、蚝油、山茶油、海苔碎），不要写「深色调味料」这类模糊描述。宣传句（好吃、低卡、绝绝子之类）不是做法，不要放进 steps。",
       ].join("\n"),
       {
         schema: z.object({
@@ -1278,6 +1296,393 @@ async function fetchImagesForModel(
     }
   }
   return out;
+}
+
+/* ---------------- 从原视频补食材 / 做法 ----------------
+   正文没写、做法只在视频里的菜（抖音常见），只读正文食材/做法
+   就会空着。和发给 Muse 识别同一标准：下载原视频后抽帧，逐帧
+   读画面字幕/文字（有内嵌字幕轨直接用字幕文本），整理出具体
+   菜名、食材、做法、分类，用量只写视频里标了的，不编。
+   抽帧靠 privileged handler 里的 ffmpeg，读字幕靠 ctx.inference
+   视觉模型；这条路实在提取不到，才派后台任务兜底（spawnRecipeFill）。
+   导入时自动跑，详情页打开空菜时自动补，已有的空菜用
+   backfill_missing_recipes 一次补齐。 */
+
+type VideoRecipeExtract = RecipeExtract & {
+  dishName: string;
+  type: string;
+  mainIngredient: string;
+  meals: string[];
+};
+
+const EMPTY_VIDEO_EXTRACT: VideoRecipeExtract = {
+  ingredients: "",
+  steps: "",
+  dishName: "",
+  type: "",
+  mainIngredient: "",
+  meals: [],
+};
+
+// 最近一次视频提取的失败原因（透出到 warning/message 里方便定位，不进备注）
+let lastVideoExtractDetail = "";
+
+async function extractRecipeFromVideo(
+  ctx: Ctx,
+  post: ImportedPost,
+): Promise<VideoRecipeExtract> {
+  const candidate = sortVideoCandidates(post.videoCandidates)[0];
+  if (!candidate) {
+    lastVideoExtractDetail = "页面里没找到视频直链";
+    return EMPTY_VIDEO_EXTRACT;
+  }
+  const referer =
+    post.source === "xiaohongshu"
+      ? "https://www.xiaohongshu.com/"
+      : "https://www.douyin.com/";
+  let frames: string[] = [];
+  let subtitleText = "";
+  try {
+    const result = await ctx.executePrivileged(privileged.extractVideoFrames, {
+      video_url: candidate.url,
+      referer,
+      max_frames: 24,
+    });
+    if (!result.ok) {
+      lastVideoExtractDetail = result.detail;
+      return EMPTY_VIDEO_EXTRACT;
+    }
+    frames = result.frames;
+    subtitleText = result.subtitle_text;
+    lastVideoExtractDetail = result.detail;
+  } catch (e) {
+    lastVideoExtractDetail =
+      e instanceof Error ? e.message : "抽帧调用失败";
+    return EMPTY_VIDEO_EXTRACT;
+  }
+  if (frames.length === 0 && !subtitleText) {
+    lastVideoExtractDetail = "没抽到帧也没有字幕轨";
+    return EMPTY_VIDEO_EXTRACT;
+  }
+  const prompt = [
+    "附图是从一道菜的原视频里按时间顺序均匀抽的帧（第1张最早，最后一张最晚），画面字幕和文字里写了菜名、食材和做法。请逐帧读字幕，严格按帧的先后顺序整理步骤，不要把后面的步骤提前，只写帧里/字幕里明确出现的内容，绝不按常识编造、不要补用量。食材名以字幕文字为准，并结合画面里实际出现的食材外观核对（如绿色叶菜是生菜不是酸菜），看不清的字不要猜同音字。",
+    `原文标题：${post.title}`,
+    `作者：${post.author || "（未知）"}`,
+    `话题：${post.tags.join("、") || "（无）"}`,
+    subtitleText ? `内嵌字幕轨文本：\n${subtitleText}` : "（无内嵌字幕轨，看帧图字幕）",
+    "整理要求：dish_name 是视频里这道菜的具体菜名（标题是宣传句时以视频里出现的菜名为准，实在没有就根据主要食材和做法概括一个具体菜名）；ingredients 每项一项，字幕写了用量的带上用量（如「鸡腿 250克」），没写只写食材名；steps 每步一项，按视频顺序写清动作，字幕写了时长/火候/调料用量的带上，没写的不要编；type 从 主食/炒菜/汤羹/凉菜/小吃/甜品/饮品 里选一个；main_ingredient 从 牛肉/鸡肉/猪肉/鱼虾/鸡蛋/素菜/其他 里选一个；meals 从 早餐/午餐/晚餐/加餐 里选。调料瓶身/包装标签能读清的写具体名称（如生抽、蚝油、山茶油、海苔碎），不要写「深色调味料」这类模糊描述。宣传句（好吃、低卡、绝绝子之类）不是做法，不要放进 steps。帧里实在读不到食材/做法时对应数组返回空，不要编造。",
+  ].join("\n");
+  const schema = z.object({
+    dish_name: z.string().max(60),
+    ingredients: z.array(z.string().max(80)).max(40),
+    steps: z.array(z.string().max(300)).max(30),
+    type: z.string().max(30),
+    main_ingredient: z.string().max(30),
+    meals: z.array(z.string().max(30)).max(4),
+  });
+  // 分两批读帧（每批 8 帧）再合并，覆盖更密、细节更全；
+  // 单批视觉调用失败时隔帧取一半重试这一批
+  const batches: string[][] = [];
+  for (let i = 0; i < frames.length; i += 8) {
+    batches.push(frames.slice(i, i + 8));
+  }
+  if (batches.length === 0) batches.push([]);
+  const results: VideoRecipeExtract[] = [];
+  let lastError = "";
+  for (const [batchIndex, batch] of batches.entries()) {
+    const batchPrompt =
+      batches.length > 1
+        ? `${prompt}\n这批帧是视频的第 ${batchIndex + 1}/${batches.length} 段，只整理这批帧里出现的内容，不要漏掉任何调料和收尾步骤。`
+        : prompt;
+    const attempts =
+      batch.length > 4 ? [batch, batch.filter((_, i) => i % 2 === 0)] : [batch];
+    for (const attemptFrames of attempts) {
+      try {
+        const res = await ctx.inference.complete(batchPrompt, {
+          schema,
+          ...(attemptFrames.length > 0
+            ? {
+                images: attemptFrames.map((dataBase64) => ({
+                  dataBase64,
+                  mimeType: "image/jpeg" as const,
+                })),
+              }
+            : {}),
+          timeout_secs: 90,
+        });
+        results.push({
+          dishName: cleanDishTitle(res.dish_name),
+          ingredients: res.ingredients
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .join("\n")
+            .slice(0, 4000),
+          steps: res.steps
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .join("\n")
+            .slice(0, 6000),
+          type: res.type.trim(),
+          mainIngredient: res.main_ingredient.trim(),
+          meals: res.meals.map((m) => m.trim()).filter(Boolean),
+        });
+        break;
+      } catch (e) {
+        lastError = e instanceof Error ? e.message : "读帧失败";
+      }
+    }
+  }
+  if (results.length === 0) {
+    lastVideoExtractDetail = `读帧失败：${lastError}`;
+    return EMPTY_VIDEO_EXTRACT;
+  }
+  const mergeLines = (lists: string[]): string => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const line of lists.flatMap((text) => text.split("\n"))) {
+      const item = line.trim();
+      if (!item) continue;
+      const key = item.replace(/[\s，。、；：:]/g, "");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+    }
+    return out.join("\n");
+  };
+  const first = results[0] ?? EMPTY_VIDEO_EXTRACT;
+  const merged: VideoRecipeExtract = {
+    dishName: results.find((r) => r.dishName)?.dishName ?? "",
+    ingredients: mergeLines(results.map((r) => r.ingredients)).slice(0, 4000),
+    steps: mergeLines(results.map((r) => r.steps)).slice(0, 6000),
+    type: first.type,
+    mainIngredient: first.mainIngredient,
+    meals: first.meals,
+  };
+  if (results.length < 2) return merged;
+  // 两批合并后再整理一遍：按烹饪顺序排步骤（腌制在下锅前）、
+  // 食材去重合并、菜名分类定稿；只用已提取内容，不新增不编造
+  try {
+    const res = await ctx.inference.complete(
+      [
+        "下面是从一道菜原视频前后两段分别提取的食材和做法，可能有重复、顺序错位（视频开头常先闪成品镜头）和个别误读。请整理成一份：步骤按实际烹饪顺序排（处理/腌制在下锅前，装盘在最后），重复的合并，食材去重（同一种食材只留一项，带用量的优先），只用下面给出的内容，不要新增食材或步骤，不要补用量。dish_name 给具体菜名，type 从 主食/炒菜/汤羹/凉菜/小吃/甜品/饮品 里选，main_ingredient 从 牛肉/鸡肉/猪肉/鱼虾/鸡蛋/素菜/其他 里选，meals 从 早餐/午餐/晚餐/加餐 里选。",
+        `原文标题：${post.title}`,
+        `提取到的食材：\n${merged.ingredients}`,
+        `提取到的做法：\n${merged.steps}`,
+      ].join("\n"),
+      { schema, timeout_secs: 60 },
+    );
+    return {
+      dishName: cleanDishTitle(res.dish_name) || merged.dishName,
+      ingredients:
+        res.ingredients.map((s) => s.trim()).filter(Boolean).join("\n").slice(0, 4000) ||
+        merged.ingredients,
+      steps:
+        res.steps.map((s) => s.trim()).filter(Boolean).join("\n").slice(0, 6000) ||
+        merged.steps,
+      type: res.type.trim() || merged.type,
+      mainIngredient: res.main_ingredient.trim() || merged.mainIngredient,
+      meals: res.meals.map((m) => m.trim()).filter(Boolean).length
+        ? res.meals.map((m) => m.trim()).filter(Boolean)
+        : merged.meals,
+    };
+  } catch {
+    return merged;
+  }
+}
+
+const RECIPE_EXTRACTING_LINE =
+  "食材/做法正在从原视频里提取，好了自动补上，不用等在这里";
+
+function recipeIncomplete(row: DishRow): boolean {
+  return !row.ingredients.trim() || !row.steps.trim();
+}
+
+// 现有名字不像菜名（宣传句/标题党）：提取到真菜名时才纠正，
+// 名字正常时不动用户可能改过的内容
+function dishNameWrong(name: string): boolean {
+  return (
+    !DISH_WORD.test(name) ||
+    name.length > 20 ||
+    /谁还没|堪比|绝绝子|好吃到|巨好吃|巨好喝|喝不腻|吃不腻|支教/.test(name)
+  );
+}
+
+// 备注里把「待补」说明换成「正在提取」，补齐后由 save 动作清掉
+function noteWithExtracting(note: string): string {
+  const lines = note
+    .split("\n")
+    .filter((line) => !/待补/.test(line) && line.trim() !== RECIPE_EXTRACTING_LINE);
+  return [...lines, RECIPE_EXTRACTING_LINE].filter(Boolean).join("\n").slice(0, 3500);
+}
+
+async function spawnRecipeFill(
+  ctx: Ctx,
+  dish: DishRow,
+  force = false,
+): Promise<boolean> {
+  if (!recipeIncomplete(dish)) return false;
+  if (!dish.url && !dish.videoBlobKey) return false;
+  try {
+    const result = await ctx.agent.spawnTask(
+      [
+        `给菜单应用（slug: cai-dan）里 id=${dish.id} 的这道菜补食材和做法。`,
+        "先用 artifact.invoke_action 调 cai-dan 的 list_dishes，找到这个 id，拿到它的 url（抖音/小红书原文链接）和现有字段；如果食材和做法都已经齐全，直接调 save_recipe_extract 传 dish_id 和空的 ingredients/steps 结束，不要改任何东西。",
+        "食材或做法有一项是空的，就打开 url 下载原视频（页面数据里的 play_addr / masterUrl 直链），用 ffmpeg 每约 2 秒抽一帧，逐帧读画面字幕和食材/用量文字；字幕不够时再转写口播。图文笔记就看全部图片里的文字。",
+        "只写视频/图片里明确出现的内容，绝不按常识编造：ingredients 每行一项，写了用量的带上用量（如「鸡腿 250克」），没写用量只写食材名；steps 每行一步，按视频顺序写清动作和时长/火候（视频里说了才写）。",
+        "同时给出 dish_name：视频里这道菜的真菜名（现有名字如果是宣传句/标题党就靠它纠正）；type 从 主食/炒菜/汤羹/凉菜/小吃/甜品/饮品 里选，main_ingredient 从 牛肉/鸡肉/猪肉/鱼虾/鸡蛋/素菜/其他 里选，meals 从 早餐/午餐/晚餐/加餐 里选。",
+        "最后调 save_recipe_extract 回填（dish_id、dish_name、ingredients、steps、type、main_ingredient、meals）。实在提取不到（链接失效、视频下不下来、画面里没写），也要调 save_recipe_extract，ingredients/steps 传空、failure_reason 写清原因，不要编造内容凑数。",
+      ].join("\n"),
+      {
+        expectsAction: "save_recipe_extract",
+        dedupeKey: `recipe-fill-${dish.id}`,
+        ...(force ? { allowParallel: true } : {}),
+      },
+    );
+    if (!result.ok) return false;
+  } catch {
+    return false;
+  }
+  dish.note = noteWithExtracting(dish.note);
+  const db = ctx.db<typeof schema>();
+  await db
+    .update(schema.dishes)
+    .set({ note: dish.note, updatedAt: new Date() })
+    .where(eq(schema.dishes.id, dish.id))
+    .catch(() => {});
+  ctx.invalidateQueries();
+  return true;
+}
+
+// 把提取结果回填到菜上：只补空着的食材/做法，不覆盖已填内容；
+// 菜名是宣传句时用真菜名纠正并同步修正分类；备注清掉待补说明，
+// 还缺且提取失败时如实写明原因
+async function applyRecipeExtract(
+  ctx: Ctx,
+  dish: DishRow,
+  extract: {
+    dishName?: string;
+    ingredients?: string;
+    steps?: string;
+    type?: string;
+    mainIngredient?: string;
+    meals?: string[];
+    failureReason?: string;
+  },
+): Promise<{
+  updated: DishRow;
+  filledIngredients: boolean;
+  filledSteps: boolean;
+}> {
+  const db = ctx.db<typeof schema>();
+  const patch: Partial<DishRow> = { updatedAt: new Date() };
+  const filledIngredients =
+    !dish.ingredients.trim() && !!extract.ingredients?.trim();
+  const filledSteps = !dish.steps.trim() && !!extract.steps?.trim();
+  if (filledIngredients) patch.ingredients = extract.ingredients?.trim();
+  if (filledSteps) patch.steps = extract.steps?.trim();
+  const newName = extract.dishName ? cleanDishTitle(extract.dishName) : "";
+  const nameReplaced =
+    dishNameWrong(dish.name) &&
+    !!newName &&
+    newName !== dish.name &&
+    DISH_WORD.test(newName);
+  if (nameReplaced) patch.name = newName;
+  const cats = await db.select().from(schema.categories);
+  const catNames = (dim: string) =>
+    new Set(cats.filter((c) => c.dimension === dim).map((c) => c.name));
+  if (
+    extract.type &&
+    catNames("type").has(extract.type) &&
+    (nameReplaced || !dish.dishType)
+  ) {
+    patch.dishType = extract.type;
+  }
+  if (
+    extract.mainIngredient &&
+    catNames("ingredient").has(extract.mainIngredient) &&
+    (nameReplaced || !dish.mainIngredient || dish.mainIngredient === "其他")
+  ) {
+    patch.mainIngredient = extract.mainIngredient;
+  }
+  if (extract.meals && extract.meals.length > 0 && nameReplaced) {
+    const meals = extract.meals.filter((m) => catNames("meal").has(m));
+    if (meals.length > 0) patch.meals = JSON.stringify(meals);
+  }
+  const finalIngredients = patch.ingredients ?? dish.ingredients;
+  const finalSteps = patch.steps ?? dish.steps;
+  const complete = !!finalIngredients.trim() && !!finalSteps.trim();
+  let noteLines = dish.note
+    .split("\n")
+    .filter(
+      (line) => !/待补/.test(line) && line.trim() !== RECIPE_EXTRACTING_LINE,
+    );
+  if (!complete && extract.failureReason) {
+    noteLines = [
+      ...noteLines,
+      `食材/做法待补：从原视频没提取到（${extract.failureReason}）；看视频后点编辑补上`,
+    ];
+  }
+  patch.note = noteLines.filter(Boolean).join("\n").trim().slice(0, 3500);
+  const [updated] = await db
+    .update(schema.dishes)
+    .set(patch)
+    .where(eq(schema.dishes.id, dish.id))
+    .returning();
+  if (!updated) throw new Error("保存失败，请重试");
+  ctx.invalidateQueries();
+  return { updated, filledIngredients, filledSteps };
+}
+
+// 已有空菜的服务端补齐：打开原文链接 → 正文/图片提取 → 还缺就
+// 下载原视频抽帧读字幕 → 回填。补齐返回 true；还缺返回 false，
+// 调用方再派后台任务兜底
+async function fillRecipeInServer(
+  ctx: Ctx,
+  dish: DishRow,
+): Promise<boolean> {
+  if (!dish.url) return false;
+  try {
+    const { finalUrl, html } = await fetchSharePage(dish.url);
+    const post = hostIs(new URL(finalUrl).hostname, [
+      "xiaohongshu.com",
+      "xhslink.com",
+      "rednote.com",
+    ])
+      ? parseXiaohongshu(html)
+      : parseDouyin(html);
+    if (!post) return false;
+    const heuristic = extractRecipeHeuristic(post.desc);
+    const model = await extractRecipeWithModel(
+      ctx,
+      post,
+      dish.url,
+      await fetchImagesForModel(post),
+    );
+    const merged: VideoRecipeExtract = {
+      ...EMPTY_VIDEO_EXTRACT,
+      dishName: model.dishName,
+      ingredients: dish.ingredients.trim()
+        ? ""
+        : model.ingredients || heuristic.ingredients,
+      steps: dish.steps.trim() ? "" : model.steps || heuristic.steps,
+    };
+    const stillMissing =
+      (!dish.ingredients.trim() && !merged.ingredients) ||
+      (!dish.steps.trim() && !merged.steps);
+    if (stillMissing && post.videoCandidates.length > 0) {
+      const fromVideo = await extractRecipeFromVideo(ctx, post);
+      merged.ingredients = merged.ingredients || fromVideo.ingredients;
+      merged.steps = merged.steps || fromVideo.steps;
+      merged.dishName = merged.dishName || fromVideo.dishName;
+      merged.type = fromVideo.type;
+      merged.mainIngredient = fromVideo.mainIngredient;
+      merged.meals = fromVideo.meals;
+    }
+    const { updated } = await applyRecipeExtract(ctx, dish, merged);
+    return !recipeIncomplete(updated);
+  } catch {
+    return false;
+  }
 }
 
 const dishFields = {
@@ -1632,6 +2037,7 @@ async function runImportFromLink(
   const post = hostIs(new URL(finalUrl).hostname, [
     "xiaohongshu.com",
     "xhslink.com",
+    "rednote.com",
   ])
     ? parseXiaohongshu(html)
     : parseDouyin(html);
@@ -1644,13 +2050,11 @@ async function runImportFromLink(
   const menuId = await resolveMenuId(ctx, menuIdArg);
   const cleanDesc = cleanPostDesc(post.desc);
 
-  // 食材/做法提取：规则解析 + 模型只从原文/图文图片提取，合并取更全的
-  const extractRecipe = async (): Promise<
-    RecipeExtract & { dishName: string }
-  > => {
-    const heuristic = extractRecipeHeuristic(
-      `${post.title}\n${post.desc}`,
-    );
+  // 食材/做法提取：规则解析 + 模型从原文/图文图片提取；还缺的
+  // 再下载原视频抽帧逐帧读字幕补齐（和发给 Muse 识别同一标准），
+  // 合并取更全的，实在提取不到才在备注里写待补
+  const extractRecipe = async (): Promise<VideoRecipeExtract> => {
+    const heuristic = extractRecipeHeuristic(post.desc);
     const needModel =
       !heuristic.ingredients || !heuristic.steps || post.imageUrls.length > 0;
     const model = needModel
@@ -1663,11 +2067,25 @@ async function runImportFromLink(
             : await fetchImagesForModel(post),
         )
       : { ingredients: "", steps: "", dishName: "" };
-    return {
+    const merged: VideoRecipeExtract = {
+      ...EMPTY_VIDEO_EXTRACT,
       dishName: model.dishName,
       ingredients: model.ingredients || heuristic.ingredients,
       steps: model.steps || heuristic.steps,
     };
+    if (
+      (!merged.ingredients || !merged.steps) &&
+      post.videoCandidates.length > 0
+    ) {
+      const fromVideo = await extractRecipeFromVideo(ctx, post);
+      merged.ingredients = merged.ingredients || fromVideo.ingredients;
+      merged.steps = merged.steps || fromVideo.steps;
+      merged.dishName = merged.dishName || fromVideo.dishName;
+      merged.type = fromVideo.type;
+      merged.mainIngredient = fromVideo.mainIngredient;
+      merged.meals = fromVideo.meals;
+    }
+    return merged;
   };
 
   const buildNote = (recipe: RecipeExtract): string =>
@@ -1698,7 +2116,7 @@ async function runImportFromLink(
         downloadPostMedia(ctx, post, wantVideo, wantImages),
         wantRecipe
           ? extractRecipe()
-          : Promise.resolve({ ingredients: "", steps: "", dishName: "" }),
+          : Promise.resolve(EMPTY_VIDEO_EXTRACT),
       ]);
       warning = media.warning;
       const patch: Partial<DishRow> = { updatedAt: new Date() };
@@ -1716,6 +2134,28 @@ async function runImportFromLink(
       }
       if (!existing.steps.trim() && recipe.steps) {
         patch.steps = recipe.steps;
+      }
+      // 名字是宣传句时用视频里提取的真菜名纠正，分类一并修正
+      if (
+        recipe.dishName &&
+        dishNameWrong(existing.name) &&
+        DISH_WORD.test(recipe.dishName)
+      ) {
+        patch.name = recipe.dishName;
+        const cats = await db.select().from(schema.categories);
+        const catNames = (dim: string) =>
+          new Set(cats.filter((c) => c.dimension === dim).map((c) => c.name));
+        if (recipe.type && catNames("type").has(recipe.type)) {
+          patch.dishType = recipe.type;
+        }
+        if (
+          recipe.mainIngredient &&
+          catNames("ingredient").has(recipe.mainIngredient)
+        ) {
+          patch.mainIngredient = recipe.mainIngredient;
+        }
+        const meals = recipe.meals.filter((m) => catNames("meal").has(m));
+        if (meals.length > 0) patch.meals = JSON.stringify(meals);
       }
       const finalRecipe: RecipeExtract = {
         ingredients: patch.ingredients ?? existing.ingredients,
@@ -1741,6 +2181,13 @@ async function runImportFromLink(
         .returning();
       if (updated) {
         ctx.invalidateQueries();
+        if (recipeIncomplete(updated) && lastVideoExtractDetail) {
+          warning = [warning, `视频提取：${lastVideoExtractDetail}`]
+            .filter(Boolean)
+            .join("；");
+        }
+        // 服务端抽帧也提取不到才派后台任务兜底
+        await spawnRecipeFill(ctx, updated);
         const dish = await toDish(ctx, updated);
         return {
           dish,
@@ -1752,6 +2199,7 @@ async function runImportFromLink(
         };
       }
     }
+    await spawnRecipeFill(ctx, existing);
     const dish = await toDish(ctx, existing);
     return {
       dish,
@@ -1771,7 +2219,7 @@ async function runImportFromLink(
   let name = pickDishName(post, rawText);
   if (
     recipe.dishName &&
-    (!name || !DISH_WORD.test(name) || name.length > 20) &&
+    (!name || dishNameWrong(name)) &&
     DISH_WORD.test(recipe.dishName)
   ) {
     name = recipe.dishName;
@@ -1811,6 +2259,16 @@ async function runImportFromLink(
       mealList = ["午餐", "晚餐"];
     }
   }
+  // 视频帧提取给出的分类比标题推断准，有就优先用
+  if (recipe.type && namesOf("type").has(recipe.type)) dishType = recipe.type;
+  if (
+    recipe.mainIngredient &&
+    namesOf("ingredient").has(recipe.mainIngredient) &&
+    recipe.mainIngredient !== "其他"
+  ) {
+    ingredient = recipe.mainIngredient;
+  }
+  if (recipe.meals.length > 0) mealList = recipe.meals;
   const meals = mealList.filter((m) => namesOf("meal").has(m));
   const [inserted] = await db
     .insert(schema.dishes)
@@ -1838,6 +2296,8 @@ async function runImportFromLink(
     .returning();
   if (!inserted) throw new Error("保存失败，请重试");
   ctx.invalidateQueries();
+  // 服务端抽帧也提取不到才派后台任务兜底，不留空
+  await spawnRecipeFill(ctx, inserted);
   const dish = await toDish(ctx, inserted);
   return {
     dish,
@@ -1940,10 +2400,10 @@ async function processImportQueue(
   return { processed, done, failed };
 }
 
-// 入队后立刻在服务端后台开跑，不等它跑完；页面也会调 process_import_jobs
-// 兜底（关掉应用没跑完的，下次打开接着跑），认领机制保证不重复跑。
+// 入队后立刻在服务端后台开跑，不等它跑完，关掉应用也继续识别下载；
+// 页面调 process_import_jobs 只是兜底恢复被中断的任务，认领机制保证不重复跑。
 function kickImportQueue(ctx: Ctx): void {
-  void processImportQueue(ctx, 5).catch(() => {});
+  void processImportQueue(ctx, 20).catch(() => {});
 }
 
 export const Actions = {
@@ -2225,6 +2685,7 @@ export const Actions = {
       author: z.string(),
       warning: z.string(),
     }),
+    privileged: [privileged.extractVideoFrames],
     async handler(ctx, args) {
       requireOwner(ctx);
       return runImportFromLink(ctx, args.raw_text, args.menu_id);
@@ -2243,6 +2704,7 @@ export const Actions = {
       already_exists: z.boolean(),
       dish_name: z.string(),
     }),
+    privileged: [privileged.extractVideoFrames],
     async handler(ctx, args) {
       requireOwner(ctx);
       await ensureSeeded(ctx);
@@ -2317,6 +2779,7 @@ export const Actions = {
       failed: z.number(),
       remaining: z.number(),
     }),
+    privileged: [privileged.extractVideoFrames],
     async handler(ctx) {
       requireOwner(ctx);
       const result = await processImportQueue(ctx, 5);
@@ -2333,6 +2796,7 @@ export const Actions = {
     description: "重试一条失败的后台识别任务，重新排队并在后台开跑。",
     request: z.object({ id: z.number().int().positive() }),
     response: z.object({ job: importJobSchema }),
+    privileged: [privileged.extractVideoFrames],
     async handler(ctx, args) {
       requireOwner(ctx);
       const db = ctx.db<typeof schema>();
@@ -2370,6 +2834,144 @@ export const Actions = {
         .where(eq(schema.importJobs.id, args.id));
       ctx.invalidateQueries();
       return { ok: true };
+    },
+  }),
+
+  fill_recipe_from_video: defineAction({
+    description:
+      "给一道食材/做法有空缺的菜补齐：服务端打开原文链接，下载原视频抽帧逐帧读字幕提取菜名/食材/做法/分类并回填；实在提取不到再派后台任务兜底。详情页打开空菜时自动调，也可手动重试。",
+    request: z.object({
+      id: z.number().int().positive(),
+      force: z.boolean().optional(),
+    }),
+    response: z.object({
+      started: z.boolean(),
+      filled: z.boolean(),
+      message: z.string(),
+    }),
+    privileged: [privileged.extractVideoFrames],
+    async handler(ctx, args) {
+      requireOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      const [dish] = await db
+        .select()
+        .from(schema.dishes)
+        .where(eq(schema.dishes.id, args.id))
+        .limit(1);
+      if (!dish) throw new Error("这道菜不存在了");
+      if (!recipeIncomplete(dish)) {
+        return { started: false, filled: true, message: "食材做法已经齐全" };
+      }
+      if (!dish.url && !dish.videoBlobKey) {
+        return {
+          started: false,
+          filled: false,
+          message: "这道菜没有原文链接和视频，没法自动提取，点编辑手动补",
+        };
+      }
+      // 先服务端抽帧读字幕补齐（和发给 Muse 识别同一标准）
+      const filled = await fillRecipeInServer(ctx, dish);
+      if (filled) {
+        return { started: false, filled: true, message: "已从原视频补齐食材做法" };
+      }
+      const [fresh] = await db
+        .select()
+        .from(schema.dishes)
+        .where(eq(schema.dishes.id, args.id))
+        .limit(1);
+      const started = fresh
+        ? await spawnRecipeFill(ctx, fresh, args.force ?? false)
+        : false;
+      return {
+        started,
+        filled: false,
+        message: started
+          ? "正在从原视频里提取食材做法，好了自动补上"
+          : `没提取到（${lastVideoExtractDetail || "原因未知"}），可点编辑手动补`,
+      };
+    },
+  }),
+
+  save_recipe_extract: defineAction({
+    description:
+      "后台看原视频提取食材/做法后的回填入口：只补空着的食材/做法，不覆盖已填内容；菜名是宣传句时用真菜名纠正并同步修正分类。提取不到时传空并在 failure_reason 写清原因。",
+    request: z.object({
+      dish_id: z.number().int().positive(),
+      dish_name: z.string().trim().max(60).optional(),
+      ingredients: z.string().max(8000).optional(),
+      steps: z.string().max(12000).optional(),
+      type: z.string().trim().max(30).optional(),
+      main_ingredient: z.string().trim().max(30).optional(),
+      meals: z.array(z.string().trim().min(1).max(30)).max(4).optional(),
+      failure_reason: z.string().trim().max(300).optional(),
+    }),
+    response: z.object({
+      dish: dishSchema,
+      filled_ingredients: z.boolean(),
+      filled_steps: z.boolean(),
+    }),
+    async handler(ctx, args) {
+      requireOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      const [dish] = await db
+        .select()
+        .from(schema.dishes)
+        .where(eq(schema.dishes.id, args.dish_id))
+        .limit(1);
+      if (!dish) throw new Error("这道菜不存在了");
+      const { updated, filledIngredients, filledSteps } =
+        await applyRecipeExtract(ctx, dish, {
+          dishName: args.dish_name,
+          ingredients: args.ingredients,
+          steps: args.steps,
+          type: args.type,
+          mainIngredient: args.main_ingredient,
+          meals: args.meals,
+          failureReason: args.failure_reason,
+        });
+      return {
+        dish: await toDish(ctx, updated),
+        filled_ingredients: filledIngredients,
+        filled_steps: filledSteps,
+      };
+    },
+  }),
+
+  backfill_missing_recipes: defineAction({
+    description:
+      "扫描食材/做法有空缺且带原文链接或视频的菜，逐道在服务端下载原视频抽帧读字幕补齐（一次最多 5 道），提取不到的派后台任务兜底。",
+    request: z.object({}),
+    response: z.object({
+      started: z.number(),
+      dish_ids: z.array(z.number()),
+    }),
+    privileged: [privileged.extractVideoFrames],
+    async handler(ctx) {
+      requireOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.dishes)
+        .orderBy(asc(schema.dishes.id));
+      const targets = rows
+        .filter((r) => recipeIncomplete(r) && (r.url || r.videoBlobKey))
+        .slice(0, 5);
+      const doneIds: number[] = [];
+      for (const dish of targets) {
+        if (await fillRecipeInServer(ctx, dish)) {
+          doneIds.push(dish.id);
+          continue;
+        }
+        const [fresh] = await db
+          .select()
+          .from(schema.dishes)
+          .where(eq(schema.dishes.id, dish.id))
+          .limit(1);
+        if (fresh && (await spawnRecipeFill(ctx, fresh))) {
+          doneIds.push(dish.id);
+        }
+      }
+      return { started: doneIds.length, dish_ids: doneIds };
     },
   }),
 

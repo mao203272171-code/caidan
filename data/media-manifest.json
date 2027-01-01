@@ -73,6 +73,14 @@
       ]
     },
     {
+      "path": "data/media/extra/images/生菜玉米鸡胸糙米炒饭封面.jpg",
+      "bytes": 67267,
+      "sha256": "22ba47b141c74315a6cb1cd9014248b5a8d0b5c9c39f980a9bbfaf7acf0a44f2",
+      "b64_parts": [
+        "data/media-b64/extra/images/生菜玉米鸡胸糙米炒饭封面.jpg/part-000.b64.txt"
+      ]
+    },
+    {
       "path": "data/media/images/七道低卡掉秤汤.jpg",
       "bytes": 93547,
       "sha256": "f536af64e62245b0ed11b27453b2ecda4142292fad8215fd1ac649afc430a6ff",
@@ -426,6 +434,6 @@
       ]
     }
   ],
-  "total_files": 51,
-  "total_bytes": 67151960
+  "total_files": 52,
+  "total_bytes": 67219227
 }
